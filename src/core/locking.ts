@@ -25,6 +25,8 @@ interface LockPayload {
   nonce: string;
   ts: number;
   targets: string[];
+  /** Process start time in clock ticks since boot, captured on Linux via /proc. */
+  startTicks?: number;
 }
 
 /** Errors thrown by this module. */
@@ -68,6 +70,41 @@ function isPidAlive(pid: number): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Read a process's start time from /proc/<pid>/stat (Linux only), as raw clock
+ * ticks since boot. Ticks are compared as-is: converting to wall-clock ms via
+ * /proc/stat btime would make equality depend on clock steps and float math.
+ * Returns null if unavailable.
+ */
+export function getProcessStarttime(pid: number): number | null {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    // The comm field (2) is parenthesised and may itself contain ")", so split
+    // after the LAST ")". The remainder starts at field 3 (state), which makes
+    // field 22 (starttime) index 19.
+    const close = stat.lastIndexOf(")");
+    if (close === -1) return null;
+    const rest = stat.slice(close + 1).trim().split(/\s+/);
+    const ticks = Number.parseInt(rest[19], 10);
+    return Number.isNaN(ticks) ? null : ticks;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Check whether the process with this PID is the same one that
+ * recorded the given start time. On Linux, cross-checks via /proc.
+ * Falls back to PID-only liveness check where /proc is unavailable.
+ */
+function isSameProcess(pid: number, startTicks: number | undefined): boolean {
+  if (!isPidAlive(pid)) return false;
+  if (startTicks == null) return true; // no start-time recorded → can't verify
+  const live = getProcessStarttime(pid);
+  if (live === null) return true; // can't introspect → trust the PID
+  return live === startTicks;
 }
 
 /** Read a lockfile back into structured data. `null` means absent or unreadable. */
@@ -166,6 +203,7 @@ export async function acquireLock(
       nonce: randomBytes(12).toString("hex"),
       ts: Date.now(),
       targets: [targetPath],
+      startTicks: getProcessStarttime(process.pid) ?? undefined,
     };
 
     if (tryCreateLock(lockFile, payload)) {
@@ -183,9 +221,9 @@ export async function acquireLock(
       await sleep(LOCK_RETRY_MS);
       continue;
     }
-    // Reclaim only when the holder stopped heartbeating AND its PID is gone.
-    // An unreadable payload has no PID to check, so age alone decides.
-    const holderGone = !existing || !isPidAlive(existing.pid);
+    // Reclaim only when the holder stopped heartbeating AND its PID is gone
+    // (or the PID was reused for a different process — detected via start time).
+    const holderGone = !existing || !isSameProcess(existing.pid, existing.startTicks);
     if (age > STALE_THRESHOLD_MS && holderGone) {
       try {
         unlinkSync(lockFile);
@@ -280,7 +318,7 @@ export function pruneStaleLocks(root: string = findProjectRoot()): number {
     const payload = readLockFile(lockPath);
     const age = lockAgeMs(lockPath, payload);
     if (age === null) continue;
-    const holderGone = !payload || !isPidAlive(payload.pid);
+    const holderGone = !payload || !isSameProcess(payload.pid, payload.startTicks);
     if (age > STALE_THRESHOLD_MS && holderGone) {
       try {
         unlinkSync(lockPath);
