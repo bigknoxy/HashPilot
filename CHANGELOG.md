@@ -1,3 +1,11 @@
+## [4.8.6](https://github.com/bigknoxy/HashPilot/compare/v4.8.5...v4.8.6) (2026-12-07)
+
+
+### Bug Fixes
+
+* **deps:** override brace-expansion and undici to clear the high-severity audit gate ([#212](https://github.com/bigknoxy/HashPilot/issues/212)) ([fb8de00](https://github.com/bigknoxy/HashPilot/commit/fb8de00d7fe910273c6f2bd59e1b6e8b895e3711)), closes [hi#severity](https://github.com/hi/issues/severity) [hi#severity](https://github.com/hi/issues/severity) [hi#severity](https://github.com/hi/issues/severity) [#210](https://github.com/bigknoxy/HashPilot/issues/210) [#211](https://github.com/bigknoxy/HashPilot/issues/211)
+* skip exclusive lock for read-only find-symbols ([#206](https://github.com/bigknoxy/HashPilot/issues/206)) ([163ead5](https://github.com/bigknoxy/HashPilot/commit/163ead5e7107f9894df25b8d1d53cab12d29beeb)), closes [#167](https://github.com/bigknoxy/HashPilot/issues/167) [#164](https://github.com/bigknoxy/HashPilot/issues/164)
+
 ## [4.8.5](https://github.com/bigknoxy/HashPilot/compare/v4.8.4...v4.8.5) (2026-12-07)
 
 
