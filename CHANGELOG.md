@@ -1,3 +1,10 @@
+## [4.8.7](https://github.com/bigknoxy/HashPilot/compare/v4.8.6...v4.8.7) (2026-12-07)
+
+
+### Bug Fixes
+
+* lock reclaim resistant to PID reuse after crash ([#208](https://github.com/bigknoxy/HashPilot/issues/208)) ([b6003bf](https://github.com/bigknoxy/HashPilot/commit/b6003bf8e57e4562af719e1666bb26398bab1297)), closes [#167](https://github.com/bigknoxy/HashPilot/issues/167) [#164](https://github.com/bigknoxy/HashPilot/issues/164)
+
 ## [4.8.6](https://github.com/bigknoxy/HashPilot/compare/v4.8.5...v4.8.6) (2026-12-07)
 
 
