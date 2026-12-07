@@ -1,3 +1,10 @@
+## [4.8.5](https://github.com/bigknoxy/HashPilot/compare/v4.8.4...v4.8.5) (2026-12-07)
+
+
+### Bug Fixes
+
+* **ast:** anchor add-import dedup to whole path segments ([#163](https://github.com/bigknoxy/HashPilot/issues/163)) ([#209](https://github.com/bigknoxy/HashPilot/issues/209)) ([d228004](https://github.com/bigknoxy/HashPilot/commit/d22800410875d49eeccf82a30bfd42e7e2236c3f))
+
 ## [4.8.4](https://github.com/bigknoxy/HashPilot/compare/v4.8.3...v4.8.4) (2026-09-06)
 
 
