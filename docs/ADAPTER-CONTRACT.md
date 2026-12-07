@@ -24,7 +24,7 @@ Every command writes the same top-level shape. Schema: [`schema/hashpilot-envelo
 | `command` | Space-separated subcommand path, e.g. `"telemetry show"`. Over MCP it is the tool name, e.g. `"replace_hash"`. |
 | `data` | The per-command payload. **Every example below shows what goes here, not the top level.** |
 | `error` | `null` when `ok`; otherwise `{ code, message, recovery?, details? }`. `code` is an `ErrorCode` — branch on it, never on `message`. |
-| `warnings` | Non-fatal notices, each `{ code, message, ... }`. Codes: `ROUTE_FALLBACK` (the edit was downgraded to a less safe route), `ANCHOR_RELOCATED` (the anchor moved; the edit landed elsewhere), `TELEMETRY_LOG_CORRUPT` (malformed log lines were skipped), `VERIFY_NO_CHECKS` (`verify-changes` ran no check at all, so nothing was verified). |
+| `warnings` | Non-fatal notices, each `{ code, message, ... }`. Codes: `ROUTE_FALLBACK` (the edit was downgraded to a less safe route), `ANCHOR_RELOCATED` (the anchor moved; the edit landed elsewhere), `TELEMETRY_LOG_CORRUPT` (malformed log lines were skipped), `VERIFY_NO_CHECKS` (`verify-changes` ran no check at all, so nothing was verified), `CONFIG_NOT_FOUND` (an explicit `--config` path does not exist), `CONFIG_PARSE_ERROR` (an explicit `--config` file or `HASHPILOT_ROUTE_POLICY` is not valid JSON; the env warning is emitted once per distinct bad value per process). |
 
 **Breaking change in v3.0.0 (#18, #56).** Through v2.x each command returned its own
 shape at the top level — some a bare array, some an object — so an adapter had to
