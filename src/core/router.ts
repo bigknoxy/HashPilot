@@ -110,6 +110,8 @@ export async function routeEdit(params: {
   operation: string;
   method?: EditRoute;
   policy?: RoutePolicy;
+  /** false ignores the config file's routePolicy (`--no-default-config`); an explicit `policy` still applies. */
+  useConfigPolicy?: boolean;
   // Hash params
   oldHash?: string;
   newContent?: string;
@@ -145,13 +147,13 @@ export async function routeEdit(params: {
   const start = Date.now();
   let editSource: string | undefined;
   let editResult: string | undefined;
-  const { filePath, operation, method, policy, oldHash, newContent, range, oldName, newName, symbolName, newBody, importSpec, content: insertContent, oldContent, dryRun, includeSource, alreadyLocked, actor, taskId, reason } = params;
+  const { filePath, operation, method, policy, useConfigPolicy = true, oldHash, newContent, range, oldName, newName, symbolName, newBody, importSpec, content: insertContent, oldContent, dryRun, includeSource, alreadyLocked, actor, taskId, reason } = params;
 
   let route: EditRoute;
   let explanation: RouteExplanation;
 
   // Load config-based policy if not explicitly provided
-  const resolvedPolicy = policy || loadConfig().routePolicy;
+  const resolvedPolicy = policy || (useConfigPolicy ? loadConfig().routePolicy : undefined);
 
   if (method) {
     route = method;

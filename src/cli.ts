@@ -5,6 +5,7 @@ import { Command, CommanderError } from "commander";
 import pkg from "../package.json" with { type: "json" };
 import {
   loadConfig,
+  setActiveConfigPath,
   createChangeSet,
   configureSnapshots,
   setCurrentChangeSet,
@@ -59,6 +60,7 @@ program
   .option("-q, --quiet", "Suppress the human-readable success line (the JSON envelope is never suppressed)")
   .option("-v, --verbose", "Write routing and timing diagnostics to stderr")
   .option("--no-color", "Disable ANSI color in text output (also honors NO_COLOR)")
+  .option("--config <path>", "Config file merged above the project and global configs (CLI tier of the priority chain)")
   .hook("preAction", (thisCommand, actionCommand) => {
     // Name the running subcommand so the envelope can report it. Walk up so
     // nested commands read as "telemetry show", not "show".
@@ -80,6 +82,7 @@ program
       isTTY: Boolean(process.stdout.isTTY),
     });
     if (warnDeprecate) process.stderr.write("[deprecation] --json is deprecated; use --format json\n");
+    setActiveConfigPath(globals.config);
     const config = loadConfig();
     configureWriteBoundary({
       allowOutsideRoot: Boolean(globals.allowOutsideRoot),
