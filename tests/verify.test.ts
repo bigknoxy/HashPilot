@@ -3,7 +3,8 @@ import { verifyChanges } from "../src/core/verify";
 import { ErrorCode } from "../src/core/telemetry";
 import { exitCodeFor, ExitCode } from "../src/core/exit-codes";
 import { takeWarnings } from "../src/core/envelope";
-import { writeFileSync, mkdirSync, rmSync, existsSync } from "fs";
+import { writeFileSync, mkdirSync, mkdtempSync, rmSync, existsSync } from "fs";
+import { tmpdir } from "os";
 import { join } from "path";
 
 const TMP_DIR = join(import.meta.dir, "__tmp_test_verify__");
@@ -384,19 +385,26 @@ describe("autoDetect and buildTestFilterArgs", () => {
     for (const name of ["package.json", "pyproject.toml", "go.mod", "Cargo.toml"]) {
       try { rmSync(join(TMP_DIR, name), { force: true }); } catch {}
     }
-    const pyFile = join(TMP_DIR, "fallback.py");
-    writeFileSync(pyFile, "x = 1\n");
-    const result = await verifyChanges([pyFile], {
-      autoDetect: true,
-      formatter: "echo",
-      linter: "echo",
-      typecheck: "bun --version",
-      testRunner: "echo",
-      allowArbitraryTool: true,
-    });
-    expect(result.detected).toBeDefined();
-    expect(result.detected!.testRunner).toBe("pytest");
-    expect(result.detected!.typecheck).toBe("mypy");
+    // Use a directory outside the repo: auto-detect walks up from the file's
+    // directory, and the repo's own package.json would otherwise be picked up.
+    const isoDir = mkdtempSync(join(tmpdir(), "hp-verify-ext-"));
+    try {
+      const pyFile = join(isoDir, "fallback.py");
+      writeFileSync(pyFile, "x = 1\n");
+      const result = await verifyChanges([pyFile], {
+        autoDetect: true,
+        formatter: "echo",
+        linter: "echo",
+        typecheck: "bun --version",
+        testRunner: "echo",
+        allowArbitraryTool: true,
+      });
+      expect(result.detected).toBeDefined();
+      expect(result.detected!.testRunner).toBe("pytest");
+      expect(result.detected!.typecheck).toBe("mypy");
+    } finally {
+      rmSync(isoDir, { recursive: true, force: true });
+    }
   });
 });
 

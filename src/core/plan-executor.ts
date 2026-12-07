@@ -328,7 +328,7 @@ export async function executePlan(
   //
   // VERIFY_FAILED has its own slot (code 4). A bare step failure carries no
   // errorCode and the exit-code system maps `success: false` to code 2.
-  const errorCode: string | undefined =
+  const errorCode: ErrorCode | undefined =
     unrevertedFiles.length > 0
       ? ErrorCode.ROLLBACK_INCOMPLETE
       : verifyTimedOut
