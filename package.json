@@ -1,6 +1,6 @@
 {
   "name": "@bigknoxy/hashpilot",
-  "version": "4.8.4",
+  "version": "4.8.6",
   "description": "HashPilot — Global Tool-Agnostic Structured Editing Core for Coding Agents",
   "type": "module",
   "engines": {
@@ -76,7 +76,12 @@
     "semantic-release": "^25.0.9"
   },
   "overrides": {
+    "brace-expansion": "^5.0.11",
+    "cross-spawn": "^7.1.0",
+    "handlebars": "^4.7.10",
     "ip-address": "^10.3.1",
-    "js-yaml": "^4.3.1"
+    "js-yaml": "^4.3.1",
+    "tar": "^8.0.0",
+    "undici": "^7.30.1"
   }
 }
