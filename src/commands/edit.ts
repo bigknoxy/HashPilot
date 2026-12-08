@@ -20,6 +20,7 @@ export function register(program: Command): void {
     )
       .option("--dry-run", "Preview without writing")
       .option("--include-source", "On a dry run, return the whole post-edit file instead of a diff")
+      .option("--no-default-config", "Ignore config file routePolicy (an explicit --policy still applies)")
   )
 
     .action(async (file: string, operation: string, opts) => {
@@ -38,6 +39,7 @@ export function register(program: Command): void {
         importSpec: opts.importSpec,
         content: await resolveContent(opts.content),
         policy: opts.policy ? JSON.parse(opts.policy) : undefined,
+        useConfigPolicy: opts.defaultConfig,
         dryRun: opts.dryRun,
         includeSource: opts.includeSource,
         actor: opts.actor,

@@ -114,6 +114,8 @@ export async function routeEdit(params: {
   operation: string;
   method?: EditRoute;
   policy?: RoutePolicy;
+  /** false ignores the config file's routePolicy (`--no-default-config`); an explicit `policy` still applies. */
+  useConfigPolicy?: boolean;
   // Hash params
   oldHash?: string;
   newContent?: string;
@@ -149,13 +151,13 @@ export async function routeEdit(params: {
   const start = Date.now();
   let editSource: string | undefined;
   let editResult: string | undefined;
-  const { filePath, operation, method, policy, oldHash, newContent, range, oldName, newName, symbolName, newBody, importSpec, content: insertContent, oldContent, dryRun, includeSource, alreadyLocked, actor, taskId, reason } = params;
+  const { filePath, operation, method, policy, useConfigPolicy = true, oldHash, newContent, range, oldName, newName, symbolName, newBody, importSpec, content: insertContent, oldContent, dryRun, includeSource, alreadyLocked, actor, taskId, reason } = params;
 
   let route: EditRoute;
   let explanation: RouteExplanation;
 
   // Load config-based policy if not explicitly provided
-  const resolvedPolicy = policy || loadConfig().routePolicy;
+  const resolvedPolicy = policy || (useConfigPolicy ? loadConfig().routePolicy : undefined);
 
   if (method) {
     route = method;
@@ -318,11 +320,19 @@ export async function routeEdit(params: {
       }
       break;
     }
-    case "hash":
-      editSource = (await readDecoded(filePath)).text;
+    case "hash": {
+      let source: string;
+      try {
+        source = (await readDecoded(filePath)).text;
+        editSource = source;
+      } catch (e: any) {
+        result = { success: false, message: `Failed to read file: ${e.message}` };
+        break;
+      }
       result = await replaceHash(filePath, oldHash!, newContent!, { range, dryRun });
       editResult = ((await readDecoded(filePath)).text);
       break;
+    }
     case "diff": {
       // An empty newContent is a deletion. Only oldContent must be non-empty —
       // there is nothing to search for otherwise (#40 falsy-parameter audit).

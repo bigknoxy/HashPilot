@@ -62,9 +62,15 @@ export function resolveFormat(
  * `finish()` path so they emit JSON, not text.
  */
 
-type ResultPayload = {
+/**
+ * Dynamic per-command payload. Renderers read loosely-shaped fields, so the
+ * index signature is `any` rather than `unknown` (unknown cannot be passed to
+ * string-typed helpers without a runtime check).
+ */
+export type ResultPayload = {
   success: boolean;
-  [key: string]: unknown;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  [key: string]: any;
 };
 
 /**

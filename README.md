@@ -732,7 +732,8 @@ See [Telemetry and Privacy](#telemetry-and-privacy) and
 git clone https://github.com/bigknoxy/HashPilot.git
 cd HashPilot
 bun install
-bun test              # 424 tests
+bun test              # full test suite (CI runs this and a tsc type-check)
+bunx tsc --noEmit     # type-check src/
 bun run build         # Build CLI to dist/
 bun test tests/hash-edit.test.ts   # Single test file
 bun test -t "test name pattern"    # Filter by test name

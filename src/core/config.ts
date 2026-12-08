@@ -132,7 +132,18 @@ export function resetConfigWarningState(): void {
   warnedEnvPolicies.clear();
 }
 
-export function loadConfig(configPath?: string): HashPilotConfig {
+/**
+ * The CLI-tier config path, set once from the global `--config` flag. Every
+ * `loadConfig()` call without an explicit path falls back to it, so the router
+ * and the preview command see the same file the user named.
+ */
+let activeConfigPath: string | undefined;
+
+export function setActiveConfigPath(path: string | undefined): void {
+  activeConfigPath = path;
+}
+
+export function loadConfig(configPath: string | undefined = activeConfigPath): HashPilotConfig {
   const paths: string[] = [];
 
   // Global config

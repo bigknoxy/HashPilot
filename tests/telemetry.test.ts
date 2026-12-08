@@ -18,11 +18,34 @@ import {
   MAX_ROTATED_FILES,
   RETENTION_DAYS,
 } from "../src/core/telemetry";
-import { appendFileSync, existsSync, writeFileSync, mkdirSync, rmSync, unlinkSync, readdirSync } from "fs";
+import { appendFileSync, existsSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, readdirSync } from "fs";
+import { tmpdir } from "os";
 import { join } from "path";
 
-const LOG_DIR = join(process.env.HOME || "/root", ".agentic-tools", "logs");
-const LOG_FILE = join(LOG_DIR, "telemetry.jsonl");
+function logDir(): string {
+  return join(process.env.HOME || "/root", ".agentic-tools", "logs");
+}
+function logFile(): string {
+  return join(logDir(), "telemetry.jsonl");
+}
+
+// Each test runs against a throwaway HOME so telemetry never touches the real
+// $HOME/.agentic-tools/logs. The telemetry module resolves HOME per call.
+let savedHome: string | undefined;
+let sandboxHome = "";
+
+beforeEach(() => {
+  savedHome = process.env.HOME;
+  sandboxHome = mkdtempSync(join(tmpdir(), "hp-telemetry-"));
+  process.env.HOME = sandboxHome;
+});
+
+afterEach(() => {
+  if (savedHome === undefined) delete process.env.HOME;
+  else process.env.HOME = savedHome;
+  rmSync(sandboxHome, { recursive: true, force: true });
+});
+
 
 describe("session IDs", () => {
   beforeEach(() => clearEvents());
@@ -206,7 +229,7 @@ describe("pruneEvents", () => {
   beforeEach(() => {
     clearEvents();
     // Ensure log dir exists
-    if (!existsSync(LOG_DIR)) mkdirSync(LOG_DIR, { recursive: true });
+    if (!existsSync(logDir())) mkdirSync(logDir(), { recursive: true });
   });
 
   afterEach(() => {
@@ -215,12 +238,12 @@ describe("pruneEvents", () => {
 
   test("removes old rotated files", () => {
     // Create a rotated file with an old date
-    const oldFile = join(LOG_DIR, "telemetry-2020-01-01.jsonl");
+    const oldFile = join(logDir(), "telemetry-2020-01-01.jsonl");
     writeFileSync(oldFile, '{"test":true}\n');
 
     // Also create a recent rotated file
     const today = new Date().toISOString().split("T")[0];
-    const recentFile = join(LOG_DIR, `telemetry-${today}.jsonl`);
+    const recentFile = join(logDir(), `telemetry-${today}.jsonl`);
     writeFileSync(recentFile, '{"test":true}\n');
 
     const deleted = pruneEvents(30);
@@ -238,7 +261,7 @@ describe("pruneEvents", () => {
   test("returns count of deleted files", () => {
     // Create multiple old files
     for (let i = 0; i < 3; i++) {
-      const oldFile = join(LOG_DIR, `telemetry-2020-01-0${i + 1}.jsonl`);
+      const oldFile = join(logDir(), `telemetry-2020-01-0${i + 1}.jsonl`);
       writeFileSync(oldFile, '{"test":true}\n');
     }
 
@@ -248,7 +271,7 @@ describe("pruneEvents", () => {
 
   test("no files deleted when all are recent", () => {
     const today = new Date().toISOString().split("T")[0];
-    const recentFile = join(LOG_DIR, `telemetry-${today}.jsonl`);
+    const recentFile = join(logDir(), `telemetry-${today}.jsonl`);
     writeFileSync(recentFile, '{"test":true}\n');
 
     const deleted = pruneEvents(30);
@@ -437,29 +460,29 @@ describe("health", () => {
 describe("a broken log is not an empty log", () => {
   beforeEach(() => clearEvents());
   afterEach(() => {
-    // A directory at LOG_FILE survives clearEvents(), so remove it explicitly.
-    try { rmSync(LOG_FILE, { recursive: true, force: true }); } catch {}
+    // A directory at logFile() survives clearEvents(), so remove it explicitly.
+    try { rmSync(logFile(), { recursive: true, force: true }); } catch {}
     clearEvents();
   });
 
   test("no log at all is an empty read, not an error", () => {
-    if (existsSync(LOG_FILE)) unlinkSync(LOG_FILE);
+    if (existsSync(logFile())) unlinkSync(logFile());
     expect(readEvents(10)).toEqual([]);
     expect(lastReadSkipped()).toBe(0);
   });
 
   test("a log that exists but cannot be read throws instead of returning []", () => {
-    if (existsSync(LOG_FILE)) unlinkSync(LOG_FILE);
+    if (existsSync(logFile())) unlinkSync(logFile());
     // A directory where the log should be: readFileSync fails with EISDIR on
     // every platform, without depending on the test user not being root.
-    mkdirSync(LOG_FILE, { recursive: true });
+    mkdirSync(logFile(), { recursive: true });
     expect(() => readEvents(10)).toThrow(TelemetryReadError);
     expect(() => health(7)).toThrow(TelemetryReadError);
   });
 
   test("malformed lines are counted, not silently dropped", () => {
     recordEvent({ operation: "test-good", route: "other", success: true, elapsed_ms: 1 });
-    appendFileSync(LOG_FILE, "{not json\n");
+    appendFileSync(logFile(), "{not json\n");
     recordEvent({ operation: "test-good-2", route: "other", success: true, elapsed_ms: 1 });
 
     const events = readEvents(100);
@@ -469,7 +492,7 @@ describe("a broken log is not an empty log", () => {
 
   test("the skipped count resets between reads", () => {
     recordEvent({ operation: "test-good", route: "other", success: true, elapsed_ms: 1 });
-    appendFileSync(LOG_FILE, "{not json\n");
+    appendFileSync(logFile(), "{not json\n");
     readEvents(100);
     expect(lastReadSkipped()).toBe(1);
 
@@ -482,7 +505,7 @@ describe("a broken log is not an empty log", () => {
   test("`limit` still counts events, not lines, when the log is corrupt", () => {
     for (let i = 0; i < 3; i++) {
       recordEvent({ operation: `test-${i}`, route: "other", success: true, elapsed_ms: 1 });
-      appendFileSync(LOG_FILE, "garbage\n");
+      appendFileSync(logFile(), "garbage\n");
     }
     const events = readEvents(2);
     expect(events.map((e) => e.operation)).toEqual(["test-1", "test-2"]);

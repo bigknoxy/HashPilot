@@ -1,11 +1,13 @@
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
-import { rmdirSync, mkdirSync, writeFileSync, rmSync, readFileSync, existsSync } from "fs";
+import { rmdirSync, mkdirSync, writeFileSync, rmSync, readFileSync, existsSync, unlinkSync } from "fs";
 import { join, resolve, dirname } from "path";
-import { acquireLock, lockPathFor, pruneStaleLocks, LockAcquireError } from "../src/core/locking";
+import { acquireLock, lockPathFor, pruneStaleLocks, getProcessStarttime, LockAcquireError } from "../src/core/locking";
 
 // Every defect these tests cover was invisible to a single-process, same-cwd
 // suite: the lock only fails to exclude when a second *process* is involved, or
 // when the two callers disagree about the current working directory.
+
+const HAS_PROC = existsSync("/proc/self/stat");
 
 const LOCKING_MODULE = resolve("src/core/locking.ts");
 
@@ -203,5 +205,72 @@ describe("stale reclaim", () => {
 
     expect(pruneStaleLocks()).toBeGreaterThan(0);
     expect(existsSync(lockPath)).toBe(false);
+  });
+
+  it.skipIf(!HAS_PROC)("reclaims a stale lock whose PID was reused (start time mismatch)", async () => {
+    const target = join(dir, "pid-reuse.txt");
+    writeFileSync(target, "x\n");
+    const lockPath = lockPathFor(target);
+    mkdirSync(dirname(lockPath), { recursive: true });
+
+    // Current PID is alive, but start time is wrong — simulates PID reuse.
+    writeFileSync(
+      lockPath,
+      JSON.stringify({
+        pid: process.pid,
+        nonce: "reused-pid",
+        ts: Date.now() - 60_000,
+        startTicks: 0,
+        targets: [target],
+      }),
+    );
+
+    // With the fix: start-time mismatch → holder treated as gone → reclaimed.
+    // Without the fix: isPidAlive(pid) returns true → lock stuck forever.
+    const removed = pruneStaleLocks();
+    expect(removed).toBeGreaterThan(0);
+    expect(existsSync(lockPath)).toBe(false);
+  });
+
+  it.skipIf(!HAS_PROC)("does not reclaim a stale-aged lock held by a live process with its true start time", () => {
+    const target = join(dir, "live-holder.txt");
+    writeFileSync(target, "x\n");
+    const lockPath = lockPathFor(target);
+    mkdirSync(dirname(lockPath), { recursive: true });
+
+    // Heartbeat missed (old ts) but the holder is alive and is the same process.
+    writeFileSync(
+      lockPath,
+      JSON.stringify({
+        pid: process.pid,
+        nonce: "live-holder",
+        ts: Date.now() - 60_000,
+        startTicks: getProcessStarttime(process.pid),
+        targets: [target],
+      }),
+    );
+
+    expect(pruneStaleLocks()).toBe(0);
+    expect(existsSync(lockPath)).toBe(true);
+    unlinkSync(lockPath);
+  });
+});
+
+describe("getProcessStarttime", () => {
+  it.skipIf(!HAS_PROC)("is a stable integer tick count for a live process", () => {
+    const first = getProcessStarttime(process.pid);
+    expect(Number.isInteger(first)).toBe(true);
+    expect(getProcessStarttime(process.pid)).toBe(first);
+  });
+
+  it.skipIf(!HAS_PROC)("differs between two processes started at different times", async () => {
+    const child = Bun.spawn(["sleep", "2"]);
+    try {
+      const childTicks = getProcessStarttime(child.pid);
+      expect(childTicks).not.toBeNull();
+      expect(childTicks).toBeGreaterThanOrEqual(getProcessStarttime(process.pid)!);
+    } finally {
+      child.kill();
+    }
   });
 });

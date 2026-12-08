@@ -58,6 +58,7 @@ export function register(program: Command): void {
       const hitCount = res.engine === "zg" ? res.hits.length : res.results.length;
       recordEvent({
         operation: "search",
+        route: "grep",
         engine: res.engine,
         hits: hitCount,
         degraded: "degraded" in res ? Boolean(res.degraded) : false,

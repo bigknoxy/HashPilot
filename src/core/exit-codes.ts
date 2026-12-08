@@ -1,6 +1,6 @@
 import { ErrorCode, recordEvent, getRecordedEventCount } from "./telemetry";
 import { wrap, currentCommandName } from "./envelope";
-import { resolveFormat, renderText, OutputFormat } from "./format";
+import { resolveFormat, renderText, OutputFormat, type ResultPayload } from "./format";
 import { isQuiet } from "./output";
 
 /**
@@ -73,7 +73,8 @@ export interface ResultLike {
   error?: string | { code?: string };
   errorCode?: string;
   stale?: boolean;
-  [key: string]: unknown;
+  /** Wrapper results (route-edit, batch, plan steps) nest the real outcome here. */
+  result?: unknown;
 }
 
 /**
@@ -183,7 +184,7 @@ export function finish(payload: unknown, code?: ExitCode): void {
       // the per-command payload. Render `data` when present, else the raw payload.
     const data = (payload as { data?: Record<string, unknown> }).data;
      const rendererTarget = data || (payload as Record<string, unknown>);
-    renderText(currentCommand, rendererTarget as Record<string, unknown>);
+    renderText(currentCommand, rendererTarget as ResultPayload);
     process.exitCode = exit;
     return;
     }

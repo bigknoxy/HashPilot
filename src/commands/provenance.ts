@@ -69,7 +69,9 @@ export function register(program: Command): void {
         console.log(`Edits: ${result.editCount}`);
         console.log(`Time: ${result.timeRange.first} -- ${result.timeRange.last}\n`);
         console.log(formatProvenanceHuman(result.entries));
-        process.exitCode = exitCodeFor(result);
+        // A changeset is a query result with no success/error fields, so it
+        // always exits OK (exitCodeFor would also resolve to OK here).
+        process.exitCode = ExitCode.OK;
       } else {
         finish(result);
       }

@@ -1,6 +1,6 @@
-import { routeEdit, RouterResult } from "./router";
+import { routeEdit, RouterResult, type EditRoute } from "./router";
 import { recordEvent, ErrorCode } from "./telemetry";
-import type { RoutePolicy, EditRoute } from "./config";
+import type { RoutePolicy } from "./config";
 import { acquireSortedLocks, LOCK_TIMEOUT_MS } from "./locking";
 
 export interface BatchParams {
