@@ -1,3 +1,10 @@
+## [4.8.12](https://github.com/bigknoxy/HashPilot/compare/v4.8.11...v4.8.12) (2026-12-08)
+
+
+### Bug Fixes
+
+* **deps:** resolve Dependabot security alerts ([#229](https://github.com/bigknoxy/HashPilot/issues/229)) ([d6c5503](https://github.com/bigknoxy/HashPilot/commit/d6c5503ec17d8e4ebc20e57668746a9005f9275d))
+
 ## [4.8.11](https://github.com/bigknoxy/HashPilot/compare/v4.8.10...v4.8.11) (2026-12-08)
 
 
