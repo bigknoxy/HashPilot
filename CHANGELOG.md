@@ -1,3 +1,10 @@
+## [4.8.10](https://github.com/bigknoxy/HashPilot/compare/v4.8.9...v4.8.10) (2026-12-08)
+
+
+### Bug Fixes
+
+* warn on failed explicit config overrides instead of silently dropping ([#205](https://github.com/bigknoxy/HashPilot/issues/205)) ([027c12e](https://github.com/bigknoxy/HashPilot/commit/027c12e1848e526241ec73f70ba1208dc9aaa2aa)), closes [#167](https://github.com/bigknoxy/HashPilot/issues/167)
+
 ## [4.8.9](https://github.com/bigknoxy/HashPilot/compare/v4.8.8...v4.8.9) (2026-12-08)
 
 
