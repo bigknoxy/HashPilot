@@ -352,6 +352,35 @@ describe("addImport — TypeScript", () => {
   });
 });
 
+describe("addImport — bare module name as side-effect import (#140)", () => {
+  test("a bare name in TypeScript becomes a quoted side-effect import", () => {
+    const r = addImport("import { a } from './a';\n\nconst x = 1;\n", "t.ts", "reflect-metadata");
+    expect(r.success).toBe(true);
+    expect(r.newSource).toContain('import "reflect-metadata";');
+    expect(r.newSource).not.toContain("import reflect-metadata");
+  });
+
+  test("a bare name that is already side-effect imported is refused", () => {
+    const r = addImport('import "polyfill";\n\nconst x = 1;\n', "t.ts", "polyfill");
+    expect(r.success).toBe(false);
+    expect(r.message).toContain("already exists");
+  });
+
+  test("Python keeps its own bare-name meaning", () => {
+    const r = addImport("import os\n\ndef f(): pass\n", "t.py", "json");
+    expect(r.success).toBe(true);
+    expect(r.newSource).toContain("import json\n");
+    expect(r.newSource).not.toContain('"json"');
+  });
+
+  test("Go bare name is placed after the package clause", () => {
+    const r = addImport("package main\n\nfunc main() {}\n", "t.go", "fmt");
+    expect(r.success).toBe(true);
+    expect(r.newSource).toContain('import "fmt"');
+    expect(r.newSource).not.toContain('""fmt""');
+  });
+});
+
 describe("addImport — merging into an existing module import (#103)", () => {
   const BASE = 'import { readFileSync } from "node:fs";\n\nexport function go(): string {\n  return String(readFileSync("a"));\n}\n';
 

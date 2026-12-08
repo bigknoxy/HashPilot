@@ -1247,45 +1247,6 @@ function addImportUnchecked(
   filePath: string,
   importSpec: string
 ): ASTEditResult {
-  // Detect bare module names (not wrapped in {}, not a `from` clause)
-  // and emit as side-effect import `import "module"` instead of `import {module}`
-  const isBareModuleName = !importSpec.startsWith("{") && !importSpec.startsWith("from ") && /^[a-zA-Z_$][a-zA-Z0-9_$.]*$/.test(importSpec.trim());
-  if (isBareModuleName) {
-    const lang = detectLanguage(filePath);
-    if (!lang) return { success: false, path: filePath, operation: "add-import", changes: 0, message: "Unsupported language", errorCode: ErrorCode.UNSUPPORTED_LANGUAGE };
-    const icfg = IMPORT_CONFIGS[lang];
-    if (!icfg) return { success: false, path: filePath, operation: "add-import", changes: 0, message: "Unsupported language", errorCode: ErrorCode.UNSUPPORTED_LANGUAGE };
-    // Use side-effect import template for bare module names
-    const newImportLine = icfg.lineTemplate.replace("{spec}", `"${importSpec}"`);
-    let newSource: string;
-    // Find insertion point (after last import, or at end)
-    let lastImportEnd = 0;
-    function findLastImport(node: any) {
-      if (icfg.nodeTypes.includes(node.type)) lastImportEnd = Math.max(lastImportEnd, node.endIndex);
-      for (const child of (node.children || [])) findLastImport(child);
-    }
-    const parser = getParser(lang);
-    if (!parser) return { success: false, path: filePath, operation: "add-import", changes: 0, message: "Parser unavailable", errorCode: ErrorCode.UNSUPPORTED_LANGUAGE };
-    const tree = parseSource(parser, source);
-    findLastImport(tree.rootNode);
-    if (lastImportEnd > 0) {
-      let insertPos = lastImportEnd;
-      if (source[insertPos] === "\r") insertPos++;
-      const prefix = source[insertPos] === "\n" ? (insertPos++, "") : "\n";
-      newSource = source.slice(0, insertPos) + prefix + newImportLine + source.slice(insertPos);
-    } else if (icfg.fallbackInsert) {
-      const pos = icfg.fallbackInsert(tree.rootNode);
-      if (pos !== null && pos > 0) {
-        const restAfterPos = source.slice(pos);
-        newSource = source.slice(0, pos) + "\n\n" + newImportLine + restAfterPos.replace(/^\n+/, "");
-      } else {
-        newSource = newImportLine + source;
-      }
-    } else {
-      newSource = newImportLine + source;
-    }
-    return { success: true, path: filePath, operation: "add-import", changes: 1, message: `Added import: ${importSpec}`, newSource };
-  }
   const lang = detectLanguage(filePath);
   if (!lang) return { success: false, path: filePath, operation: "add-import", changes: 0, message: "Unsupported language", errorCode: ErrorCode.UNSUPPORTED_LANGUAGE };
   const icfg = IMPORT_CONFIGS[lang];
@@ -1311,9 +1272,34 @@ function addImportUnchecked(
     if (verdict.system === "cjs") return addCjsImport(source, tree, filePath, importSpec);
   }
 
+  // A bare module name (`fs`, `node:fs`, `@scope/pkg`) in a JS/TS file is a
+  // side-effect import: `import "fs";`. Without the quotes it would emit the
+  // invalid `import fs;` and trip the parse gate (#140). Other languages keep
+  // their own meaning for a bare word (Python `import json`, Go `import "fmt"`).
+  let resolvedBare: string | null = null;
+  if (lang === "typescript" || lang === "tsx" || lang === "javascript") {
+    if (/^[\w$@][\w$@./:-]*$/.test(importSpec) && !importSpec.startsWith("from ")) {
+      let present = false;
+      const walk = (node: Parser.SyntaxNode) => {
+        if (present) return;
+        if (node.type === "import_statement") {
+          for (const c of node.children) {
+            if (c.type === "string" && unquoteLiteral(c.text) === importSpec) present = true;
+          }
+        }
+        for (const child of node.children) walk(child);
+      };
+      walk(tree.rootNode);
+      if (present) {
+        return { success: false, path: filePath, operation: "add-import", changes: 0, message: `Import for '${importSpec}' already exists` };
+      }
+      resolvedBare = `"${importSpec}"`;
+    }
+  }
+
   // JS/TS merge into an existing import of the same module, which also covers
   // the duplicate check for that module (#103).
-  if (lang === "typescript" || lang === "tsx" || lang === "javascript") {
+  if (resolvedBare === null && (lang === "typescript" || lang === "tsx" || lang === "javascript")) {
     const merged = addJsImportMerged(source, tree, filePath, importSpec);
     if (merged) return merged;
   }
@@ -1326,10 +1312,10 @@ function addImportUnchecked(
   // They are written out rather than as `\b` because a spec may begin or end
   // with a non-word character (`{ join } from "path"`), where `\b` would never
   // match and true duplicates would slip through.
-  const dedupPattern = new RegExp(
+  const dedupPattern = resolvedBare !== null ? null : new RegExp(
     `(?:^|\\W)(?:import|from|use).*?(?<![\\w$])${escapeRegex(importSpec)}(?![\\w$])`
   );
-  if (dedupPattern.test(source)) {
+  if (dedupPattern?.test(source)) {
     return { success: false, path: filePath, operation: "add-import", changes: 0, message: `Import for '${importSpec}' already exists` };
   }
 
@@ -1340,7 +1326,7 @@ function addImportUnchecked(
   }
   findLastImport(tree.rootNode);
 
-  const resolvedSpec = icfg.transformSpec ? icfg.transformSpec(importSpec) : importSpec;
+  const resolvedSpec = resolvedBare ?? (icfg.transformSpec ? icfg.transformSpec(importSpec) : importSpec);
   const newImportLine = icfg.lineTemplate.replace("{spec}", resolvedSpec);
 
   // Python from-import merging: if `from X import Y`, merge into existing statement for module X
