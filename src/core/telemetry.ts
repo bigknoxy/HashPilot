@@ -4,8 +4,15 @@ import type { TelemetryConfig } from "./config";
 import { redactEvent } from "./redact";
 import { createHash } from "crypto";
 
-const LOG_DIR = join(process.env.HOME || "/root", ".agentic-tools", "logs");
-const LOG_FILE = join(LOG_DIR, "telemetry.jsonl");
+// The log location is resolved from HOME on each call rather than frozen at
+// import time, so a caller that changes HOME (tests, embedding hosts) is
+// honored without re-importing this module.
+function logDir(): string {
+  return join(process.env.HOME || "/root", ".agentic-tools", "logs");
+}
+function logFile(): string {
+  return join(logDir(), "telemetry.jsonl");
+}
 const ROTATED_FILE_RE = /^telemetry-(\d{4}-\d{2}-\d{2})(?:-\d+)?\.jsonl$/;
 
 // Configurable defaults
@@ -113,7 +120,7 @@ export interface TelemetryEvent {
   timestamp: string;
   sessionId: string;
   operation: string;
-  route: "ast" | "hash" | "diff" | "read" | "grep" | "verify" | "intent" | "other";
+  route: "ast" | "hash" | "diff" | "read" | "grep" | "verify" | "intent" | "batch" | "none" | "other";
   file?: string;
   files_count?: number;
   lines_read?: number;
@@ -143,6 +150,14 @@ export interface TelemetryEvent {
   afterHash?: string;
   /** Unified diff of the change */
   diff?: string;
+  /** Search engine used for a `search` event (e.g. "zg" or the fallback engine). */
+  engine?: string;
+  /** Number of hits returned by a `search` event. */
+  hits?: number;
+  /** True when a `search` event ran in degraded mode. */
+  degraded?: boolean;
+  /** True when a `search` event ran without an index. */
+  noIndex?: boolean;
   /**
    * Hash of a diff held in the payload store because inlining it would blow
    * past `MAX_RECORD_BYTES` (#20). Readers rehydrate `diff` from it, so
@@ -213,7 +228,7 @@ function ensureLogDir(): void {
   // 0700/0600: the log can contain file paths, edit reasons, and (when
   // provenance.captureDiffs is on) source lines. Other users on the box have
   // no business reading it.
-  if (!existsSync(LOG_DIR)) mkdirSync(LOG_DIR, { recursive: true, mode: 0o700 });
+  if (!existsSync(logDir())) mkdirSync(logDir(), { recursive: true, mode: 0o700 });
 }
 
 /**
@@ -222,17 +237,17 @@ function ensureLogDir(): void {
  */
 function tightenLogPermissions(): void {
   try {
-    if ((statSync(LOG_DIR).mode & 0o077) !== 0) chmodSync(LOG_DIR, 0o700);
-    if (existsSync(LOG_FILE) && (statSync(LOG_FILE).mode & 0o077) !== 0) chmodSync(LOG_FILE, 0o600);
+    if ((statSync(logDir()).mode & 0o077) !== 0) chmodSync(logDir(), 0o700);
+    if (existsSync(logFile()) && (statSync(logFile()).mode & 0o077) !== 0) chmodSync(logFile(), 0o600);
   } catch {}
 }
 
 function rotatedFiles(): string[] {
-  if (!existsSync(LOG_DIR)) return [];
-  return readdirSync(LOG_DIR)
+  if (!existsSync(logDir())) return [];
+  return readdirSync(logDir())
     .filter((f) => ROTATED_FILE_RE.test(f))
     .sort()
-    .map((f) => join(LOG_DIR, f));
+    .map((f) => join(logDir(), f));
 }
 
 function parseRotatedDate(filename: string): string | null {
@@ -241,19 +256,19 @@ function parseRotatedDate(filename: string): string | null {
 }
 
 function maybeRotate(): void {
-  if (!existsSync(LOG_FILE)) return;
-  const stat = statSync(LOG_FILE);
+  if (!existsSync(logFile())) return;
+  const stat = statSync(logFile());
   if (stat.size < MAX_FILE_SIZE) return;
 
   const date = new Date().toISOString().split("T")[0];
-  let rotatedPath = join(LOG_DIR, `telemetry-${date}.jsonl`);
+  let rotatedPath = join(logDir(), `telemetry-${date}.jsonl`);
   let counter = 1;
   while (existsSync(rotatedPath)) {
     counter++;
-    rotatedPath = join(LOG_DIR, `telemetry-${date}-${counter}.jsonl`);
+    rotatedPath = join(logDir(), `telemetry-${date}-${counter}.jsonl`);
   }
 
-  renameSync(LOG_FILE, rotatedPath);
+  renameSync(logFile(), rotatedPath);
 
   // Enforce max rotated files
   const files = rotatedFiles();
@@ -265,7 +280,7 @@ function maybeRotate(): void {
 
 /** Content-addressed store for payloads too large to inline in a record. */
 function payloadsDir(): string {
-  return join(LOG_DIR, "payloads");
+  return join(logDir(), "payloads");
 }
 
 function payloadPath(ref: string): string {
@@ -346,7 +361,7 @@ function rehydrate(entry: TelemetryEvent): TelemetryEvent {
  * unbounded store nobody can see the size of is one nobody prunes (#50).
  */
 export function diskUsage(): number {
-  if (!existsSync(LOG_DIR)) return 0;
+  if (!existsSync(logDir())) return 0;
   let total = 0;
   const walk = (dir: string): void => {
     for (const name of readdirSync(dir)) {
@@ -358,14 +373,16 @@ export function diskUsage(): number {
       } catch {}
     }
   };
-  try { walk(LOG_DIR); } catch {}
+  try { walk(logDir()); } catch {}
   return total;
 }
 
 /** Warn past this many bytes on disk. */
 export const DISK_WARN_BYTES = 100 * 1024 * 1024;
 
-const PRUNE_MARKER = join(LOG_DIR, ".last-prune");
+function pruneMarker(): string {
+  return join(logDir(), ".last-prune");
+}
 const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -376,13 +393,13 @@ const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
  */
 function maybeAutoPrune(): void {
   try {
-    if (existsSync(PRUNE_MARKER)) {
-      const age = Date.now() - statSync(PRUNE_MARKER).mtimeMs;
+    if (existsSync(pruneMarker())) {
+      const age = Date.now() - statSync(pruneMarker()).mtimeMs;
       if (age < PRUNE_INTERVAL_MS) return;
     }
     // Touch first: a prune that throws must not re-run on every subsequent
     // write, and losing one day of retention beats a hot loop over the log.
-    writeFileSync(PRUNE_MARKER, new Date().toISOString(), { mode: 0o600 });
+    writeFileSync(pruneMarker(), new Date().toISOString(), { mode: 0o600 });
     pruneEvents();
   } catch {}
 }
@@ -401,7 +418,7 @@ export function recordEvent(event: Omit<TelemetryEvent, "timestamp" | "sessionId
       timestamp: new Date().toISOString(),
       sessionId,
     });
-    appendFileSync(LOG_FILE, JSON.stringify(capRecord(entry)) + "\n", { mode: 0o600 });
+    appendFileSync(logFile(), JSON.stringify(capRecord(entry)) + "\n", { mode: 0o600 });
     recordedEventCount++;
   } catch {}
 }
@@ -460,11 +477,11 @@ function parseLog(file: string): { events: TelemetryEvent[]; skipped: number } {
  */
 export function readEvents(limit: number = 100): TelemetryEvent[] {
   lastSkipped = 0;
-  if (!existsSync(LOG_FILE)) return [];
+  if (!existsSync(logFile())) return [];
   // `slice(-0)` is `slice(0)` — a request for zero events would return the
   // entire log. Asking for none means none.
   if (limit <= 0) return [];
-  const { events, skipped } = parseLog(LOG_FILE);
+  const { events, skipped } = parseLog(logFile());
   lastSkipped = skipped;
   return events.slice(-limit);
 }
@@ -474,7 +491,7 @@ function readAllEvents(): TelemetryEvent[] {
   const events: TelemetryEvent[] = [];
 
   // Current file first, then every rotated file.
-  const files = existsSync(LOG_FILE) ? [LOG_FILE, ...rotatedFiles()] : rotatedFiles();
+  const files = existsSync(logFile()) ? [logFile(), ...rotatedFiles()] : rotatedFiles();
   for (const f of files) {
     const parsed = parseLog(f);
     events.push(...parsed.events);
@@ -568,8 +585,8 @@ export function prunePayloads(): number {
 
 export function clearEvents(): void {
   try {
-    if (existsSync(LOG_FILE)) {
-      writeFileSync(LOG_FILE, "");
+    if (existsSync(logFile())) {
+      writeFileSync(logFile(), "");
     }
     // Also clean up rotated files
     for (const f of rotatedFiles()) {

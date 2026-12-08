@@ -1,3 +1,32 @@
+## [4.8.9](https://github.com/bigknoxy/HashPilot/compare/v4.8.8...v4.8.9) (2026-12-08)
+
+
+### Bug Fixes
+
+* wrap hash-route read in try/catch to match AST/diff branches ([#207](https://github.com/bigknoxy/HashPilot/issues/207)) ([d2d1631](https://github.com/bigknoxy/HashPilot/commit/d2d1631718b3146e072fdea937705be563fb5c24)), closes [#162](https://github.com/bigknoxy/HashPilot/issues/162)
+
+## [4.8.8](https://github.com/bigknoxy/HashPilot/compare/v4.8.7...v4.8.8) (2026-12-08)
+
+
+### Bug Fixes
+
+* honor --config and --no-default-config in routing (Issue [#23](https://github.com/bigknoxy/HashPilot/issues/23)) ([#227](https://github.com/bigknoxy/HashPilot/issues/227)) ([6703b16](https://github.com/bigknoxy/HashPilot/commit/6703b16c75d9dd87f64e6a494b77d3b84b7b809f)), closes [#202](https://github.com/bigknoxy/HashPilot/issues/202) [#202](https://github.com/bigknoxy/HashPilot/issues/202) [#202](https://github.com/bigknoxy/HashPilot/issues/202)
+
+## [4.8.7](https://github.com/bigknoxy/HashPilot/compare/v4.8.6...v4.8.7) (2026-12-07)
+
+
+### Bug Fixes
+
+* lock reclaim resistant to PID reuse after crash ([#208](https://github.com/bigknoxy/HashPilot/issues/208)) ([b6003bf](https://github.com/bigknoxy/HashPilot/commit/b6003bf8e57e4562af719e1666bb26398bab1297)), closes [#167](https://github.com/bigknoxy/HashPilot/issues/167) [#164](https://github.com/bigknoxy/HashPilot/issues/164)
+
+## [4.8.6](https://github.com/bigknoxy/HashPilot/compare/v4.8.5...v4.8.6) (2026-12-07)
+
+
+### Bug Fixes
+
+* **deps:** override brace-expansion and undici to clear the high-severity audit gate ([#212](https://github.com/bigknoxy/HashPilot/issues/212)) ([fb8de00](https://github.com/bigknoxy/HashPilot/commit/fb8de00d7fe910273c6f2bd59e1b6e8b895e3711)), closes [hi#severity](https://github.com/hi/issues/severity) [hi#severity](https://github.com/hi/issues/severity) [hi#severity](https://github.com/hi/issues/severity) [#210](https://github.com/bigknoxy/HashPilot/issues/210) [#211](https://github.com/bigknoxy/HashPilot/issues/211)
+* skip exclusive lock for read-only find-symbols ([#206](https://github.com/bigknoxy/HashPilot/issues/206)) ([163ead5](https://github.com/bigknoxy/HashPilot/commit/163ead5e7107f9894df25b8d1d53cab12d29beeb)), closes [#167](https://github.com/bigknoxy/HashPilot/issues/167) [#164](https://github.com/bigknoxy/HashPilot/issues/164)
+
 ## [4.8.5](https://github.com/bigknoxy/HashPilot/compare/v4.8.4...v4.8.5) (2026-12-07)
 
 

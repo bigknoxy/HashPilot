@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { detectModuleSystem, nearestPackageType } from "../src/core/module-system";
@@ -10,7 +10,9 @@ import { detectModuleSystem, nearestPackageType } from "../src/core/module-syste
  * the parse-validity gate cannot be the backstop here.
  */
 function sandbox(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), "hp-modsys-"));
+  // realpath: tmpdir() may be a symlink to a different real path, and the
+  // detector reports resolved paths.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "hp-modsys-")));
   for (const [rel, content] of Object.entries(files)) {
     const path = join(root, rel);
     mkdirSync(join(path, ".."), { recursive: true });

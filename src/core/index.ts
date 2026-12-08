@@ -102,7 +102,7 @@ export type {
 } from "./intent";
 export { executeIntent, executePlan } from "./plan-executor";
 export type { StepResult, PlanResult, IntentResult } from "./plan-executor";
-export { loadConfig, policyForce } from "./config";
+export { loadConfig, policyForce, setActiveConfigPath } from "./config";
 export type { HashPilotConfig, RoutePolicy, TelemetryConfig, ProvenanceConfig, SnapshotConfig, SearchConfig } from "./config";
 export {
   recordSnapshot,

@@ -189,6 +189,7 @@ hashpilot [options] [command]
 | `-q, --quiet` | Suppress the human-readable success line (the JSON envelope is never suppressed) |
 | `-v, --verbose` | Write routing and timing diagnostics to stderr |
 | `--no-color` | Disable ANSI color in text output (also honors NO_COLOR) |
+| `--config <path>` | Config file merged above the project and global configs (CLI tier of the priority chain) |
 
 ### Command groups
 
@@ -469,6 +470,7 @@ hashpilot route-edit [options] <file> <operation>
 | `--policy <json>` | Inline RoutePolicy JSON |
 | `--dry-run` | Preview without writing |
 | `--include-source` | On a dry run, return the whole post-edit file instead of a diff |
+| `--no-default-config` | Ignore config file routePolicy (an explicit --policy still applies) |
 | `--actor <name>` | Agent identity for provenance tracking |
 | `--task-id <id>` | Task/issue reference for provenance |
 | `--reason <text>` | Human-readable reason for the edit |

@@ -61,7 +61,7 @@ jobs:
         id: go-check
         run: |
           if [ -f go.mod ]; then echo "has_go=true" >> "$GITHUB_OUTPUT"; else echo "No go.mod found, skipping Go test."; exit 0; fi
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: steps.go-check.outputs.has_go == 'true'
         with:
           go-version: '1.25'
@@ -89,7 +89,7 @@ jobs:
         id: py-check
         run: |
           if [ -f pyproject.toml ] || [ -f requirements.txt ]; then echo "has_py=true" >> "$GITHUB_OUTPUT"; else echo "No Python manifest found, skipping Python test."; exit 0; fi
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: steps.py-check.outputs.has_py == 'true'
         with:
           python-version: '3.12'
@@ -138,7 +138,7 @@ jobs:
         id: rust-check
         run: |
           if [ -f Cargo.toml ]; then echo "has_rust=true" >> "$GITHUB_OUTPUT"; else echo "No Cargo.toml found, skipping Rust test."; exit 0; fi
-      - uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # v1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # v1
         if: steps.rust-check.outputs.has_rust == 'true'
         with:
           toolchain: stable
@@ -260,9 +260,11 @@ jobs:
         run: npm audit --omit=dev || true
       - name: Test
         if: steps.node-check.outputs.has_node == 'true'
-        run: |
-          if grep -q '"test"' package.json; then npm test -- --run || true; fi
-          # Same rationale as the Install step above: bunfig.toml means this
-          # IS the project's real test suite, not a generic best-effort probe.
-          # A failing `bun test` must fail this job.
-          if [ -f bunfig.toml ]; then bun test; fi
+        # Runs unconditionally and fails the job on any failing test. This
+        # repo's "test" script is `bun test`, so there is no best-effort
+        # npm-test pass ahead of it: a red suite must be red here.
+        run: bun test
+      - name: Type check
+        if: steps.node-check.outputs.has_node == 'true'
+        # typescript is a devDependency; tsconfig.json covers src/ only.
+        run: bunx tsc --noEmit

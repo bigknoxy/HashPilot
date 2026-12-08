@@ -4,7 +4,8 @@
  */
 
 import { fileURLToPath } from "node:url";
-import { readFile, writeFile, spawn } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
 import { createReadStream, createWriteStream } from "node:fs";
 import { stdin as nodeStdin, stdout as nodeStdout, stderr as nodeStderr } from "node:process";
 import { pipeline } from "node:stream/promises";

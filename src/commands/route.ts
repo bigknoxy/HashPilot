@@ -18,7 +18,7 @@ export function register(program: Command): void {
     .action((file: string, operation: string, opts) => {
       const lang = detectLanguage(file);
       let policy = opts.policy ? JSON.parse(opts.policy) : undefined;
-      if (!policy && !opts.defaultConfig) {
+      if (!policy && opts.defaultConfig) {
         policy = loadConfig().routePolicy;
       }
       const { route, explanation } = chooseRoute(file, operation, policy);
