@@ -124,6 +124,14 @@ export function policyForce(
   return resolveConflict(fromLang, fromOp, policy.conflictResolution);
 }
 
+// Invalid HASHPILOT_ROUTE_POLICY values already reported in this process.
+const warnedEnvPolicies = new Set<string>();
+
+/** Forget which invalid HASHPILOT_ROUTE_POLICY values were already warned about. */
+export function resetConfigWarningState(): void {
+  warnedEnvPolicies.clear();
+}
+
 /**
  * The CLI-tier config path, set once from the global `--config` flag. Every
  * `loadConfig()` call without an explicit path falls back to it, so the router
@@ -149,13 +157,13 @@ export function loadConfig(configPath: string | undefined = activeConfigPath): H
 
   // CLI override — explicit request, must warn on failure
   if (configPath) {
-    if (existsSync(configPath) && !paths.includes(configPath)) {
-      paths.push(configPath);
-    } else {
+    if (!existsSync(configPath)) {
       addWarning({
         code: "CONFIG_NOT_FOUND",
         message: `Config path not found: ${configPath}, falling back to next config tier`,
       });
+    } else if (!paths.includes(configPath)) {
+      paths.push(configPath);
     }
   }
 
@@ -182,10 +190,15 @@ export function loadConfig(configPath: string | undefined = activeConfigPath): H
       const parsed = JSON.parse(envPolicy);
       mergeConfig(config, { routePolicy: parsed });
     } catch {
-      addWarning({
-        code: "CONFIG_PARSE_ERROR",
-        message: `HASHPILOT_ROUTE_POLICY is not valid JSON, falling back to defaults`,
-      });
+      // loadConfig() runs once per routed edit, so warn once per distinct bad
+      // value or a batch would emit one identical warning per operation.
+      if (!warnedEnvPolicies.has(envPolicy)) {
+        warnedEnvPolicies.add(envPolicy);
+        addWarning({
+          code: "CONFIG_PARSE_ERROR",
+          message: `HASHPILOT_ROUTE_POLICY is not valid JSON, falling back to defaults`,
+        });
+      }
     }
   }
 

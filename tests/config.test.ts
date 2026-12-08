@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { loadConfig, policyForce } from "../src/core/config";
+import { loadConfig, policyForce, resetConfigWarningState } from "../src/core/config";
 import { addWarning, takeWarnings } from "../src/core/envelope";
 import { writeFileSync, mkdirSync, rmSync } from "fs";
 import { join } from "path";
@@ -127,8 +127,42 @@ describe("loadConfig", () => {
     expect(warnings[0].message).toContain(badPath);
   });
 
+  test("no false warning when --config is a path already discovered", () => {
+    takeWarnings(); // clear any residual warnings
+    const globalDir = join(TMP_DIR, ".config", "hashpilot");
+    mkdirSync(globalDir, { recursive: true });
+    const globalPath = join(globalDir, "config.json");
+    writeFileSync(globalPath, JSON.stringify({ routePolicy: { languageOverrides: { python: "hash" } } }));
+    const config = loadConfig(globalPath);
+    expect(takeWarnings().length).toBe(0);
+    expect(config.routePolicy.languageOverrides?.python).toBe("hash");
+  });
+
+  test("warns once for a bad HASHPILOT_ROUTE_POLICY across repeated loadConfig() calls", () => {
+    takeWarnings(); // clear any residual warnings
+    resetConfigWarningState();
+    const orig = process.env.HASHPILOT_ROUTE_POLICY;
+    try {
+      process.env.HASHPILOT_ROUTE_POLICY = "not-json";
+      loadConfig();
+      loadConfig();
+      loadConfig();
+      const warnings = takeWarnings();
+      expect(warnings.length).toBe(1);
+      expect(warnings[0].code).toBe("CONFIG_PARSE_ERROR");
+      // A different bad value is a new problem and warns again.
+      process.env.HASHPILOT_ROUTE_POLICY = "{also bad";
+      loadConfig();
+      expect(takeWarnings().length).toBe(1);
+    } finally {
+      if (orig === undefined) delete process.env.HASHPILOT_ROUTE_POLICY;
+      else process.env.HASHPILOT_ROUTE_POLICY = orig;
+    }
+  });
+
   test("warns when HASHPILOT_ROUTE_POLICY has malformed JSON", () => {
     takeWarnings(); // clear any residual warnings
+    resetConfigWarningState();
     const orig = process.env.HASHPILOT_ROUTE_POLICY;
     try {
       process.env.HASHPILOT_ROUTE_POLICY = "not-json";
