@@ -1,3 +1,10 @@
+## [4.8.9](https://github.com/bigknoxy/HashPilot/compare/v4.8.8...v4.8.9) (2026-12-08)
+
+
+### Bug Fixes
+
+* wrap hash-route read in try/catch to match AST/diff branches ([#207](https://github.com/bigknoxy/HashPilot/issues/207)) ([d2d1631](https://github.com/bigknoxy/HashPilot/commit/d2d1631718b3146e072fdea937705be563fb5c24)), closes [#162](https://github.com/bigknoxy/HashPilot/issues/162)
+
 ## [4.8.8](https://github.com/bigknoxy/HashPilot/compare/v4.8.7...v4.8.8) (2026-12-08)
 
 
