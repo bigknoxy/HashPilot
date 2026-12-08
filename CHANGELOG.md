@@ -1,3 +1,10 @@
+## [4.8.11](https://github.com/bigknoxy/HashPilot/compare/v4.8.10...v4.8.11) (2026-12-08)
+
+
+### Bug Fixes
+
+* handle bare module name with side-effect import instead of PARSE_ERROR ([#222](https://github.com/bigknoxy/HashPilot/issues/222)) ([37f471f](https://github.com/bigknoxy/HashPilot/commit/37f471f8a37fb95770753b67e7dfdb22c0d056f7))
+
 ## [4.8.10](https://github.com/bigknoxy/HashPilot/compare/v4.8.9...v4.8.10) (2026-12-08)
 
 
