@@ -468,7 +468,7 @@ interface BindingSite {
 * this fills is the *binding* gap (which of several same-named symbols targeted).
 */
 function collectBindingSites(
-  tree: Parser.SyntaxTree,
+  tree: Parser.Tree,
   oldName: string,
   cfg: LangConfig
 ): BindingSite[] {
@@ -711,7 +711,7 @@ const IMPORT_CONFIGS: Record<string, ImportConfig> = {
       function findPkg(n: Parser.SyntaxNode): number | null {
         if (n.type === "package_clause") return n.endIndex;
         for (let i = 0; i < n.childCount; i++) {
-          const r = findPkg(n.child(i));
+          const r = findPkg(childAt(n, i));
           if (r !== null) return r;
         }
         return null;
@@ -721,25 +721,26 @@ const IMPORT_CONFIGS: Record<string, ImportConfig> = {
     // Insert into existing grouped import block (import ( ... )) rather than creating a new line
     groupedInsert: (source, root, newImportLine) => {
       // Find the last grouped import_declaration (has import_spec_list child)
-      let grouped: Parser.SyntaxNode | null = null;
+      // Assigned inside a nested function, so narrowing must not see the null initializer.
+      let grouped = null as Parser.SyntaxNode | null;
       function findLastGrouped(n: Parser.SyntaxNode) {
         if (n.type === "import_declaration") {
           for (let i = 0; i < n.childCount; i++) {
-            if (n.child(i).type === "import_spec_list") {
+            if (childAt(n, i).type === "import_spec_list") {
               grouped = n;
               break;
             }
           }
         }
-        for (let i = 0; i < n.childCount; i++) findLastGrouped(n.child(i));
+        for (let i = 0; i < n.childCount; i++) findLastGrouped(childAt(n, i));
       }
       findLastGrouped(root);
       if (!grouped) return null;
 
       // Find the import_spec_list and its closing paren
       for (let i = 0; i < grouped.childCount; i++) {
-        if (grouped.child(i).type === "import_spec_list") {
-          const specList = grouped.child(i);
+        if (childAt(grouped, i).type === "import_spec_list") {
+          const specList = childAt(grouped, i);
           const closeParen = specList.child(specList.childCount - 1);
           if (closeParen && closeParen.type === ")") {
             // Extract just the package name from newImportLine: `import "X"` → `\t"X"\n`
@@ -814,7 +815,7 @@ function parseJsImportSpec(spec: string): JsImportSpecParts | null {
  */
 function addJsImportMerged(
   source: string,
-  tree: Parser,
+  tree: Parser.Tree,
   filePath: string,
   importSpec: string
 ): ASTEditResult | null {
@@ -1046,7 +1047,7 @@ function moduleSystemRefusal(
  */
 function addCjsImport(
   source: string,
-  tree: Parser,
+  tree: Parser.Tree,
   filePath: string,
   importSpec: string
 ): ASTEditResult {
@@ -1167,7 +1168,7 @@ function addCjsImport(
  */
 function removeCjsImport(
   source: string,
-  tree: Parser,
+  tree: Parser.Tree,
   filePath: string,
   importSpec: string
 ): ASTEditResult {
@@ -1604,7 +1605,7 @@ function buildImportModel(node: Parser.SyntaxNode, lang: string): ImportModel | 
  */
 function removeImportGeneric(
   source: string,
-  tree: Parser,
+  tree: Parser.Tree,
   filePath: string,
   importSpec: string,
   lang: string
@@ -1683,13 +1684,13 @@ function removeImportGeneric(
  * Rust-specific remove-import using precise AST matching for both
  * simple (use X; or use X::Y;) and grouped (use X::{A, B, C}) declarations.
  */
-function removeRustImport(source: string, tree: Parser, filePath: string, importSpec: string): ASTEditResult {
+function removeRustImport(source: string, tree: Parser.Tree, filePath: string, importSpec: string): ASTEditResult {
   const changes: { start: number; end: number; replace?: string }[] = [];
   let changeCount = 0;
 
   function walk(node: Parser.SyntaxNode) {
     if (node.type !== "use_declaration") {
-      for (let i = 0; i < node.childCount; i++) walk(node.child(i));
+      for (let i = 0; i < node.childCount; i++) walk(childAt(node, i));
       return;
     }
 
@@ -1700,7 +1701,7 @@ function removeRustImport(source: string, tree: Parser, filePath: string, import
       if (useList) {
         // Grouped: `use X::{A, B, C}`
         const matched = findUseListMatches(useList, importSpec);
-        if (matched.length === 0) return;
+        if (matched.size === 0) return;
 
         const nonMatched = getUseListItems(useList).filter((it) => !matched.has(it));
         changeCount += matched.size;
@@ -1753,10 +1754,17 @@ function removeRustImport(source: string, tree: Parser, filePath: string, import
   return { success: true, path: filePath, operation: "remove-import", changes: changeCount, message: `Removed ${changeCount} import(s) for '${importSpec}'`, newSource };
 }
 
+/** Non-null child accessor for indices below `childCount` (tree-sitter types child() as nullable). */
+function childAt(node: Parser.SyntaxNode, i: number): Parser.SyntaxNode {
+  const c = node.child(i);
+  if (!c) throw new Error(`tree-sitter: no child at index ${i} of ${node.type}`);
+  return c;
+}
+
 /** Find first child with the given type */
 function findChildByType(node: Parser.SyntaxNode, type: string): Parser.SyntaxNode | null {
   for (let i = 0; i < node.childCount; i++) {
-    if (node.child(i).type === type) return node.child(i);
+    if (childAt(node, i).type === type) return childAt(node, i);
   }
   return null;
 }
@@ -1765,7 +1773,7 @@ function findChildByType(node: Parser.SyntaxNode, type: string): Parser.SyntaxNo
 function getUseListItems(useList: Parser.SyntaxNode): Parser.SyntaxNode[] {
   const items: Parser.SyntaxNode[] = [];
   for (let i = 0; i < useList.childCount; i++) {
-    const c = useList.child(i);
+    const c = childAt(useList, i);
     if (c.type !== "{" && c.type !== "}" && c.type !== ",") items.push(c);
   }
   return items;
@@ -1791,7 +1799,7 @@ function findUseListMatches(useList: Parser.SyntaxNode, importSpec: string): Set
 /** Check if a simple (non-grouped) Rust use_declaration matches importSpec via last path segment */
 function rustUseMatchesSimple(node: Parser.SyntaxNode, importSpec: string): boolean {
   for (let ci = 0; ci < node.childCount; ci++) {
-    const child = node.child(ci);
+    const child = childAt(node, ci);
     if (child.type === "identifier" && child.text === importSpec) return true;
     if (child.type === "scoped_identifier" && lastSegmentMatches(child, importSpec)) return true;
     if (child.type === "scoped_use_list" && lastSegmentMatches(child, importSpec)) return true;
@@ -1802,7 +1810,7 @@ function rustUseMatchesSimple(node: Parser.SyntaxNode, importSpec: string): bool
 /** Walk a scoped path and check if the rightmost segment equals importSpec */
 function lastSegmentMatches(node: Parser.SyntaxNode, importSpec: string): boolean {
   for (let i = node.childCount - 1; i >= 0; i--) {
-    const child = node.child(i);
+    const child = childAt(node, i);
     if (child.type === "identifier") return child.text === importSpec;
     if (child.type === "scoped_identifier") return lastSegmentMatches(child, importSpec);
   }
@@ -1812,7 +1820,7 @@ function lastSegmentMatches(node: Parser.SyntaxNode, importSpec: string): boolea
 /** Find the last identifier in a scoped_identifier tree */
 function findLastIdentifier(node: Parser.SyntaxNode): Parser.SyntaxNode | null {
   for (let i = node.childCount - 1; i >= 0; i--) {
-    const child = node.child(i);
+    const child = childAt(node, i);
     if (child.type === "identifier") return child;
     const found = findLastIdentifier(child);
     if (found) return found;
@@ -2022,7 +2030,7 @@ function insertAfterSymbolUnchecked(
 function parsePythonFromImport(
   spec: string,
   source: string,
-  tree: Parser
+  tree: Parser.Tree
 ): ASTEditResult | null {
   // Pattern: from <module> import <names>
   const match = spec.match(/^from\s+(\S+)\s+import\s+(.+)/);
@@ -2033,12 +2041,13 @@ function parsePythonFromImport(
   if (newNames.length === 0) return null;
 
   // Walk AST to find existing import_from_statement for the same module
-  let existingNode: Parser.SyntaxNode | null = null;
+  // Assigned inside a nested function, so narrowing must not see the null initializer.
+  let existingNode = null as Parser.SyntaxNode | null;
   function findExisting(n: Parser.SyntaxNode) {
     if (n.type === "import_from_statement") {
       // Check if the module matches
       for (let i = 0; i < n.childCount; i++) {
-        const child = n.child(i);
+        const child = childAt(n, i);
         if (child.type === "dotted_name" && i > 0) {
           // First dotted_name after "from" is the module
           if (child.text === targetModule) {
@@ -2048,7 +2057,7 @@ function parsePythonFromImport(
         }
       }
     }
-    for (let i = 0; i < n.childCount; i++) findExisting(n.child(i));
+    for (let i = 0; i < n.childCount; i++) findExisting(childAt(n, i));
   }
   findExisting(tree.rootNode);
 

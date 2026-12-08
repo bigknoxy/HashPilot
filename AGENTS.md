@@ -10,6 +10,7 @@ HashPilot is a Bun/TypeScript CLI. The entry point is `src/cli.ts` (the publishe
 - `bun test` — run the full Bun test suite.
 - `bun test tests/router.test.ts` — run one test file.
 - `bun test -t "pattern"` — run tests matching a name.
+- `bunx tsc --noEmit` — type-check `src/` (run in CI alongside `bun test`).
 - `bun run src/cli.ts doctor` — exercise the CLI directly during development.
 - `bun run build` — bundle `src/cli.ts` to `dist/` for distribution.
 - `bun run install-cli` — symlink the CLI into `~/.agentic-tools/bin/` and add that directory to `PATH` via a marked block in your shell rc.

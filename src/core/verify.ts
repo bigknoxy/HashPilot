@@ -678,7 +678,9 @@ export async function verifyChanges(
     operation: "verify-changes",
     route: "verify",
     success: overall === "pass",
-    verification_result: overall,
+    // Telemetry records the persisted pass|fail|skip vocabulary (read by
+    // provenance). A timeout is not a pass, and a skipped run is "skip".
+    verification_result: overall === "skipped" ? "skip" : overall === "pass" ? "pass" : "fail",
     failed_in: failedIn.length > 0 ? failedIn : undefined,
     elapsed_ms: elapsed,
     files_count: files.length,

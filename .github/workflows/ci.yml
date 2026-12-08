@@ -260,9 +260,11 @@ jobs:
         run: npm audit --omit=dev || true
       - name: Test
         if: steps.node-check.outputs.has_node == 'true'
-        run: |
-          if grep -q '"test"' package.json; then npm test -- --run || true; fi
-          # Same rationale as the Install step above: bunfig.toml means this
-          # IS the project's real test suite, not a generic best-effort probe.
-          # A failing `bun test` must fail this job.
-          if [ -f bunfig.toml ]; then bun test; fi
+        # Runs unconditionally and fails the job on any failing test. This
+        # repo's "test" script is `bun test`, so there is no best-effort
+        # npm-test pass ahead of it: a red suite must be red here.
+        run: bun test
+      - name: Type check
+        if: steps.node-check.outputs.has_node == 'true'
+        # typescript is a devDependency; tsconfig.json covers src/ only.
+        run: bunx tsc --noEmit

@@ -73,7 +73,8 @@
     "@types/node": "^26.4.0",
     "conventional-changelog-conventionalcommits": "^10.4.0",
     "fast-check": "^4.9.0",
-    "semantic-release": "^25.0.9"
+    "semantic-release": "^25.0.9",
+    "typescript": "5"
   },
   "overrides": {
     "brace-expansion": "^5.0.11",
