@@ -1,3 +1,10 @@
+## [4.8.8](https://github.com/bigknoxy/HashPilot/compare/v4.8.7...v4.8.8) (2026-12-08)
+
+
+### Bug Fixes
+
+* honor --config and --no-default-config in routing (Issue [#23](https://github.com/bigknoxy/HashPilot/issues/23)) ([#227](https://github.com/bigknoxy/HashPilot/issues/227)) ([6703b16](https://github.com/bigknoxy/HashPilot/commit/6703b16c75d9dd87f64e6a494b77d3b84b7b809f)), closes [#202](https://github.com/bigknoxy/HashPilot/issues/202) [#202](https://github.com/bigknoxy/HashPilot/issues/202) [#202](https://github.com/bigknoxy/HashPilot/issues/202)
+
 ## [4.8.7](https://github.com/bigknoxy/HashPilot/compare/v4.8.6...v4.8.7) (2026-12-07)
 
 
