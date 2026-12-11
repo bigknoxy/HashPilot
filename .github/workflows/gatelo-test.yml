@@ -18,3 +18,4 @@ jobs:
         with:
           args: --base origin/${{ github.base_ref }}
           decorate: "true"
+          engines: gitleaks ruff
