@@ -174,16 +174,36 @@ function printReadResult(p: ResultPayload) {
     write("✗ " + p.error + "\n");
     return;
   }
-  const lines = (p.lines as string[]) || (p.content ? [p.content] : []);
-  const n = lines.length;
-  const hash = p.hash || p.lineHash || "";
-  const filePath = p.file || p.path || "";
-  write(
-    `${filePath ? basePath(filePath) + ": " : ""}${n} line${n === 1 ? "" : "s"}${hash ? "  " + hash.slice(0, 8) : ""}\n`
-  );
-  if (lines.length > 0 && lines.length <= 5) {
-    for (const l of lines) write("  " + l + "\n");
+  // `read`/`read-many` carry a numeric line count plus the full text;
+  // `read-hash` carries no count and its content is the single target line.
+  // Treating the count as a string[] is what printed "undefined lines".
+  const raw: unknown = p.lines;
+  const content: unknown = p.content;
+  let count: number;
+  let preview: string[];
+  if (typeof raw === "number") {
+    count = raw;
+    preview = typeof content === "string" ? splitLines(content).slice(0, 5) : [];
+  } else if (Array.isArray(raw)) {
+    count = raw.length;
+    preview = raw.slice(0, 5).map(String);
+  } else {
+    count = 1;
+    preview = content === undefined || content === null ? [] : [String(content)];
   }
+  const hash = [p.hash, p.lineHash].find((v): v is string => typeof v === "string") || "";
+  const filePath = [p.file, p.path].find((v): v is string => typeof v === "string") || "";
+  write(
+    `${filePath ? basePath(filePath) + ": " : ""}${count} line${count === 1 ? "" : "s"}${hash ? "  " + hash.slice(0, 8) : ""}\n`
+  );
+  for (const l of preview) write("  " + l + "\n");
+}
+
+/** Split text into lines without a trailing empty line from a final newline. */
+function splitLines(text: string): string[] {
+  const lines = text.split("\n");
+  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  return lines;
 }
 
 // ast-replace / hash-replace / diff-apply — print success + file:line + hash
@@ -320,10 +340,30 @@ registerRenderer("route", (p) => {
   write((p.success !== false ? "✓ " + (p.route || "ok") : "✗ " + (p.errorCode || "routing failed")) + "\n");
 });
 
-// ast-capabilities
-registerRenderer("ast-capabilities", (p) => {
-  const langs = (p.languages || []) as string[];
-  write(`${langs.length} language(s) supported\n`);
+// ast capabilities
+registerRenderer("ast capabilities", (p) => {
+  // The command path is "ast capabilities" (two CLI args joined with a space),
+  // so the renderer key must match that, not the hyphenated legacy name.
+  const raw = p as unknown;
+  const langs = (Array.isArray(raw)
+    ? raw
+    : ((p as any).languages || (p as any).capabilities || [])) as Array<{
+    lang: string;
+    extensions?: string[];
+    operations?: string[];
+    limitations?: string[];
+  }>;
+  if (langs.length === 0) {
+    write("✓ ok\n  no AST capabilities reported\n");
+    return;
+  }
+  write(`✓ ok\n  ${langs.length} language(s) supported\n`);
+  for (const l of langs) {
+    const exts = (l.extensions || []).join(", ");
+    const ops = (l.operations || []).length;
+    const lim = l.limitations || [];
+    write(`  ${l.lang}: ${exts || "—"} · ${ops} ops${lim.length ? " · " + lim.join("; ") : ""}\n`);
+  }
 });
 
 // health / telemetry-summary
