@@ -1,3 +1,10 @@
+# [4.9.0](https://github.com/bigknoxy/HashPilot/compare/v4.8.12...v4.9.0) (2026-12-24)
+
+
+### Features
+
+* harden direct edits and optimize hot paths ([383add8](https://github.com/bigknoxy/HashPilot/commit/383add84a5161e69042f86b6915c003e1c1cc5a1)), closes [#236](https://github.com/bigknoxy/HashPilot/issues/236) [#238](https://github.com/bigknoxy/HashPilot/issues/238) [#243](https://github.com/bigknoxy/HashPilot/issues/243) [#242](https://github.com/bigknoxy/HashPilot/issues/242) [#241](https://github.com/bigknoxy/HashPilot/issues/241) [#239](https://github.com/bigknoxy/HashPilot/issues/239) [#245](https://github.com/bigknoxy/HashPilot/issues/245) [#237](https://github.com/bigknoxy/HashPilot/issues/237) [#240](https://github.com/bigknoxy/HashPilot/issues/240) [#244](https://github.com/bigknoxy/HashPilot/issues/244) [#246](https://github.com/bigknoxy/HashPilot/issues/246) [#248](https://github.com/bigknoxy/HashPilot/issues/248) [#252](https://github.com/bigknoxy/HashPilot/issues/252) [#236](https://github.com/bigknoxy/HashPilot/issues/236) [#237](https://github.com/bigknoxy/HashPilot/issues/237) [#238](https://github.com/bigknoxy/HashPilot/issues/238) [#240](https://github.com/bigknoxy/HashPilot/issues/240) [#241](https://github.com/bigknoxy/HashPilot/issues/241) [#242](https://github.com/bigknoxy/HashPilot/issues/242) [#243](https://github.com/bigknoxy/HashPilot/issues/243) [#244](https://github.com/bigknoxy/HashPilot/issues/244) [#245](https://github.com/bigknoxy/HashPilot/issues/245) [#248](https://github.com/bigknoxy/HashPilot/issues/248) [#252](https://github.com/bigknoxy/HashPilot/issues/252) [#239](https://github.com/bigknoxy/HashPilot/issues/239) [#246](https://github.com/bigknoxy/HashPilot/issues/246) [#247](https://github.com/bigknoxy/HashPilot/issues/247) [#249](https://github.com/bigknoxy/HashPilot/issues/249) [#250](https://github.com/bigknoxy/HashPilot/issues/250) [#251](https://github.com/bigknoxy/HashPilot/issues/251)
+
 ## [4.8.12](https://github.com/bigknoxy/HashPilot/compare/v4.8.11...v4.8.12) (2026-12-08)
 
 
