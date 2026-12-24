@@ -329,8 +329,17 @@ export async function routeEdit(params: {
         result = { success: false, message: `Failed to read file: ${e.message}` };
         break;
       }
-      result = await replaceHash(filePath, oldHash!, newContent!, { range, dryRun });
-      editResult = ((await readDecoded(filePath)).text);
+      let writtenContent: string | undefined;
+      result = await replaceHash(filePath, oldHash!, newContent!, {
+        range,
+        dryRun,
+        onWritten: (fullContent) => { writtenContent = fullContent; },
+      });
+      // The callback gives us the post-edit content without a third read of
+      // the target. A dry run or failure wrote nothing, so leave `editResult`
+      // undefined — provenance then records no afterHash/diff, matching the
+      // AST and diff branches.
+      editResult = result.success && !dryRun ? writtenContent : undefined;
       break;
     }
     case "diff": {

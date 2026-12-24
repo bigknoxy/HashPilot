@@ -7,7 +7,8 @@ import {
   finish,
   usageError,
 } from "../core/index";
-import { parseRange, withProvenance } from "./shared";
+import { parseRange, withProvenance, withEditLock } from "./shared";
+import { ErrorCode } from "../core/index";
 
 /** Register the `hash` command group. */
 export function register(program: Command): void {
@@ -35,13 +36,29 @@ export function register(program: Command): void {
         if ("error" in parsed) return usageError(parsed.error, { path: file });
         range = parsed.range;
       }
-      const result = await replaceHash(file, oldHash, content, {
-        range,
-        dryRun: opts.dryRun,
-        // Commander maps --no-recover to opts.recover === false.
-        recovery: opts.recover === false ? "off" : "relocate",
-        skipParseCheck: Boolean(program.opts().allowParseErrors),
-      });
+      const result = await withEditLock(
+        file,
+        Boolean(opts.dryRun),
+        () => replaceHash(file, oldHash, content, {
+          range,
+          dryRun: opts.dryRun,
+          // Commander maps --no-recover to opts.recover === false.
+          recovery: opts.recover === false ? "off" : "relocate",
+          skipParseCheck: Boolean(program.opts().allowParseErrors),
+        }),
+        (message, recovery) => ({
+          path: file,
+          success: false,
+          oldHash,
+          newHash: "",
+          linesChanged: 0,
+          stale: true,
+          retries: 0,
+          message,
+          errorCode: ErrorCode.LOCK_TIMEOUT,
+          recovery,
+        }),
+      );
       const provFields = buildProvenanceFields({
         actor: opts.actor,
         taskId: opts.taskId,

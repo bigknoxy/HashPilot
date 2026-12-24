@@ -64,6 +64,10 @@ export function currentCommandName(): string {
  * edit that silently became a diff edit looked identical to one that did not.
  */
 export function addWarning(warning: EnvelopeWarning): void {
+  // Identical notices were repeated when the same config was loaded from
+  // multiple layers/call sites in one command. Keep the envelope useful: one
+  // entry per distinct code+message.
+  if (warnings.some((w) => w.code === warning.code && w.message === warning.message)) return;
   warnings.push(warning);
 }
 

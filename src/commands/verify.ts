@@ -3,7 +3,9 @@ import {
   verifyChanges,
   recordVerifyBaseline,
   finish,
+  usageError,
 } from "../core/index";
+import { parseIntFlag } from "./shared";
 
 /** Register the `verify` command group. */
 export function register(program: Command): void {
@@ -22,12 +24,14 @@ export function register(program: Command): void {
     .option("--auto-detect", "Auto-detect tools from project config files")
     .option("--allow-arbitrary-tool", "Allow binaries outside the allowlist (warns on each use)")
     .option("--revert-on-failure", "Restore original file contents if any check fails")
-    .option("--timeout <ms>", "Per-check timeout in ms (default 30000)", parseInt)
+    .option("--timeout <ms>", "Per-check timeout in ms (default 30000)")
     .option("--no-scope-tests", "Run the whole test suite instead of only tests related to the changed files")
     .option("--use-baseline", "Ignore tests that were already failing at this commit (see --record-baseline)")
     .option("--record-baseline", "Record which tests currently fail, for later --use-baseline runs. Run this before editing.")
 
     .action(async (files: string[], opts) => {
+      const timeout = parseIntFlag(opts.timeout, "--timeout", 30000);
+      if (typeof timeout === "object") return usageError(timeout.error);
       if (opts.recordBaseline) {
         const recorded = await recordVerifyBaseline(files, {
           testRunner: opts.testRunner,
@@ -35,7 +39,7 @@ export function register(program: Command): void {
           autoDetect: opts.autoDetect,
           allowArbitraryTool: opts.allowArbitraryTool ?? false,
           scopeTests: opts.scopeTests,
-          timeout: opts.timeout,
+          timeout,
         });
         finish(recorded);
         return;
@@ -52,7 +56,7 @@ export function register(program: Command): void {
         autoDetect: opts.autoDetect,
         allowArbitraryTool: opts.allowArbitraryTool ?? false,
         revertOnFailure: opts.revertOnFailure,
-        timeout: opts.timeout,
+        timeout,
         scopeTests: opts.scopeTests,
         useBaseline: opts.useBaseline,
       });

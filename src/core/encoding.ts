@@ -44,6 +44,21 @@ export function decodeText(raw: string): { text: string; encoding: FileEncoding 
   const bom = raw.startsWith(BOM);
   const body = bom ? raw.slice(BOM.length) : raw;
 
+  // Fast path: most files are LF-only with no BOM. The loop below builds an
+  // endings array and scans with a regex per line, which is pure overhead when
+  // there is not a single `\r` to normalize. `indexOf` is a native scan and
+  // avoids allocating the per-line array entirely.
+  if (body.indexOf("\r") === -1) {
+    return {
+      text: body,
+      encoding: {
+        bom,
+        eol: "\n",
+        trailingNewline: body.endsWith("\n"),
+      },
+    };
+  }
+
   const endings: string[] = [];
   let counts = { "\n": 0, "\r\n": 0, "\r": 0 };
   let text = "";
@@ -94,6 +109,18 @@ export function encodeText(text: string, encoding: FileEncoding): string {
   // would turn a deletion into a file containing one blank line.
   if (text === "") return encoding.bom ? BOM : "";
 
+  // Fast path: a consistent, BOM-free file needs no per-line array or loop.
+  // The slow path is only for BOMs and mixed line-ending files.
+  if (!encoding.bom && !encoding.endings) {
+    let base = text;
+    if (encoding.trailingNewline) {
+      if (!base.endsWith("\n")) base += "\n";
+    } else if (base.endsWith("\n")) {
+      base = base.slice(0, -1);
+    }
+    return encoding.eol === "\n" ? base : base.replace(/\n/g, encoding.eol);
+  }
+
   const hadTrailing = text.endsWith("\n");
   const body = hadTrailing ? text.slice(0, -1) : text;
   const lines = body.split("\n");
@@ -108,9 +135,18 @@ export function encodeText(text: string, encoding: FileEncoding): string {
   return out;
 }
 
-/** Read a file and decode it in one step. */
+/**
+ * Read a file and decode it in one step.
+ *
+ * `Bun.file().text()` strips a leading BOM, which silently lied about the
+ * file's layout: `decodeText` saw no BOM, so `encoding.bom` was false and a
+ * later write could drop the BOM. Decode the raw bytes with `ignoreBOM: true`
+ * so the BOM reaches `decodeText` and is preserved on write (#30).
+ */
 export async function readDecoded(
   filePath: string
-): Promise<{ text: string; encoding: FileEncoding }> {
-  return decodeText(await Bun.file(filePath).text());
+): Promise<{ text: string; encoding: FileEncoding; raw: string }> {
+  const bytes = await Bun.file(filePath).bytes();
+  const raw = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+  return { ...decodeText(raw), raw };
 }

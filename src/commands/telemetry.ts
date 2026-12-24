@@ -120,7 +120,9 @@ export function register(program: Command): void {
     .description("Delete old rotated telemetry files")
     .option("-d, --older-than <days>", "Days threshold", "30")
     .action((opts) => {
-      const deleted = pruneEvents(parseInt(opts.olderThan));
+      const days = parseIntFlag(opts.olderThan, "--older-than", 30);
+      if (typeof days === "object") return usageError(days.error);
+      const deleted = pruneEvents(days);
       finish({ success: true, deleted, message: `Pruned ${deleted} telemetry file(s).` }, ExitCode.OK);
     });
 }

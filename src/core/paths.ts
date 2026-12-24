@@ -224,11 +224,12 @@ export async function safeWrite(
   options: AssertWritableOptions = {},
 ): Promise<string> {
   const resolved = assertWritable(target, options);
-  // Encode before snapshotting: the snapshot records the bytes that actually
-  // land on disk, and undo verifies against them (#30).
-  const encoded = restoreEncoding(resolved, content);
-  recordSnapshot(resolved, encoded);
-  atomicWrite(resolved, encoded);
+  // Read the target's existing bytes once: they are needed both to restore its
+  // byte layout and to snapshot its pre-edit hash. Encoding used to run here
+  // and again inside atomicWrite, reading the file twice for no reason.
+  const { encoded, originalRaw } = encodeForWrite(resolved, content);
+  recordSnapshot(resolved, encoded, originalRaw);
+  atomicWrite(resolved, encoded, { encoded: true });
   return resolved;
 }
 
@@ -247,18 +248,31 @@ export async function safeWrite(
  * and applying it twice changes nothing.
  */
 function restoreEncoding(resolved: string, content: string): string {
-  const { text } = decodeText(content);
+  return encodeForWrite(resolved, content).encoded;
+}
+
+/** Encode content for the target and return the pre-existing raw bytes we read. */
+function encodeForWrite(
+  resolved: string,
+  content: string,
+): { encoded: string; originalRaw?: Buffer } {
+  const decodedContent = decodeText(content);
+  let originalRaw: Buffer | undefined;
   let encoding;
   try {
     // A file that does not exist yet has no layout to preserve; the content's
-    // own is the only evidence available.
-    encoding = existsSync(resolved)
-      ? decodeText(readFileSync(resolved, "utf8")).encoding
-      : decodeText(content).encoding;
+    // own is the only evidence available. `readFileSync` returns a Buffer so
+    // the snapshot can hash the exact pre-edit bytes without a second read.
+    if (existsSync(resolved)) {
+      originalRaw = readFileSync(resolved);
+      encoding = decodeText(originalRaw.toString("utf8")).encoding;
+    } else {
+      encoding = decodedContent.encoding;
+    }
   } catch {
-    return content;
+    return { encoded: content, originalRaw };
   }
-  return encodeText(text, encoding);
+  return { encoded: encodeText(decodedContent.text, encoding), originalRaw };
 }
 
 /** Injectable failure point, so a test can simulate a crash mid-write. */
@@ -282,8 +296,35 @@ export function simulateCrashAfterTempWrite(value: boolean): void {
  * would usually cross a device boundary and degrade into a copy, which is
  * exactly the non-atomic write this replaces.
  */
-export function atomicWrite(resolved: string, content: string): void {
-  content = restoreEncoding(resolved, content);
+export interface AtomicWriteOptions {
+  /** Content is already encoded for the target; skip the read/decode/re-encode pass. */
+  encoded?: boolean;
+}
+
+/**
+ * Orphan temp-file sweeps scan the whole target directory with `readdirSync`.
+ * Doing that on every single write is O(directory size) per edit, so cap it to
+ * once per directory per interval. An explicit `cleanOrphanTempFiles` call is
+ * unaffected and still sweeps immediately.
+ */
+const ORPHAN_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+const orphanSweepAt = new Map<string, number>();
+
+/** Reset the per-directory sweep schedule. For tests. */
+export function resetOrphanSweepState(): void {
+  orphanSweepAt.clear();
+}
+
+function sweepOrphansIfDue(dir: string, now = Date.now()): void {
+  const last = orphanSweepAt.get(dir);
+  if (last !== undefined && now - last < ORPHAN_SWEEP_INTERVAL_MS) return;
+  if (orphanSweepAt.size > 1000) orphanSweepAt.clear();
+  orphanSweepAt.set(dir, now);
+  cleanOrphanTempFiles(dir, undefined, now);
+}
+
+export function atomicWrite(resolved: string, content: string, options: AtomicWriteOptions = {}): void {
+  if (!options.encoded) content = restoreEncoding(resolved, content);
   const dir = dirname(resolved);
   const tmp = join(dir, `.hashpilot-tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
 
@@ -320,7 +361,7 @@ export function atomicWrite(resolved: string, content: string): void {
     closeSync(dirFd);
   } catch { /* not supported on every platform; the rename still applied */ }
 
-  cleanOrphanTempFiles(dir);
+  sweepOrphansIfDue(dir);
 }
 
 export const PATH_SEPARATOR = sep;

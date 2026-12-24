@@ -5,11 +5,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { safeWrite, atomicWrite, simulateCrashAfterTempWrite, resetWriteBoundary, configureWriteBoundary } from "../src/core/paths";
+import { safeWrite, atomicWrite, simulateCrashAfterTempWrite, resetWriteBoundary, configureWriteBoundary, resetOrphanSweepState } from "../src/core/paths";
 import {
   setCurrentChangeSet, resetSnapshots, listChangeSets, lastChangeSetId,
   undoChangeSet, pruneSnapshots, configureSnapshots, cleanOrphanTempFiles, snapshotRoot,
 } from "../src/core/snapshot";
+import { replaceHash } from "../src/core/hash-edit";
+import { computeHash } from "../src/core/read";
 
 /**
  * #12 — atomic writes and undo. Before this, every write truncated the target
@@ -96,6 +98,31 @@ describe("atomic writes", () => {
     writeFileSync(other, "in flight");
     expect(cleanOrphanTempFiles(dir)).toBe(0);
     expect(existsSync(other)).toBe(true);
+  });
+
+  test("atomicWrite does not rescan the directory on every write", () => {
+    resetOrphanSweepState();
+    const file = join(dir, "sweep.txt");
+    writeFileSync(file, "v0\n");
+    const orphan = join(dir, ".hashpilot-tmp-123-old");
+    writeFileSync(orphan, "junk");
+    const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    utimesSync(orphan, old, old);
+
+    atomicWrite(file, "v1\n");
+    expect(existsSync(orphan)).toBe(false);
+
+    // A second orphan created immediately after is not swept until the
+    // interval elapses, proving the per-write readdir scan is gone.
+    const orphan2 = join(dir, ".hashpilot-tmp-456-old");
+    writeFileSync(orphan2, "junk");
+    utimesSync(orphan2, old, old);
+    atomicWrite(file, "v2\n");
+    expect(existsSync(orphan2)).toBe(true);
+
+    resetOrphanSweepState();
+    atomicWrite(file, "v3\n");
+    expect(existsSync(orphan2)).toBe(false);
   });
 });
 
@@ -200,6 +227,34 @@ describe("undo", () => {
     const result = undoChangeSet("nope");
     expect(result.success).toBe(false);
     expect(result.errorCode).toBe("FILE_NOT_FOUND");
+  });
+
+  test("replace-hash on a CRLF file snapshots the encoded bytes so undo restores it", async () => {
+    const file = join(dir, "crlf.ts");
+    const original = "alpha\r\nbeta\r\n";
+    writeFileSync(file, original);
+    setCurrentChangeSet("cs-hash-crlf");
+    const result = await replaceHash(file, computeHash("alpha\nbeta\n"), "ALPHA\nbeta");
+    expect(result.success).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe("ALPHA\r\nbeta\r\n");
+    setCurrentChangeSet(null);
+    const undo = undoChangeSet("cs-hash-crlf");
+    expect(undo.success).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe(original);
+  });
+
+  test("replace-hash on a BOM file snapshots the encoded bytes so undo restores it", async () => {
+    const file = join(dir, "bom.ts");
+    const original = "\uFEFFalpha\nbeta\n";
+    writeFileSync(file, original);
+    setCurrentChangeSet("cs-hash-bom");
+    const result = await replaceHash(file, computeHash("alpha\nbeta\n"), "ALPHA\nbeta");
+    expect(result.success).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe("\uFEFFALPHA\nbeta\n");
+    setCurrentChangeSet(null);
+    const undo = undoChangeSet("cs-hash-bom");
+    expect(undo.success).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe(original);
   });
 });
 

@@ -50,20 +50,24 @@ export interface ChangeSetResult {
 
 // ── Config cache ───────────────────────────────────────────────────────
 
-let _cachedConfig: HashPilotConfig | null = null;
+// Only an explicit override is pinned. Without one, each call asks loadConfig()
+// so a long-lived process (MCP server, library embedding) sees a changed active
+// config path, cwd, HOME, or config file instead of pinning the first read
+// forever. In the CLI, loadConfig() reuses the bootstrap result so this is not
+// a disk read.
+let _pinnedConfig: HashPilotConfig | null = null;
 
 function getConfig(): HashPilotConfig {
-  if (!_cachedConfig) _cachedConfig = loadConfig();
-  return _cachedConfig;
+  return _pinnedConfig ?? loadConfig();
 }
 
 /**
- * Drop the cached config so the next call re-reads it. Pass an override to pin
- * a config instead of loading from disk (tests use this to exercise opt-in
- * behavior like `provenance.captureDiffs` without touching the user's files).
+ * Pin an explicit config override (tests use this to exercise opt-in behavior
+ * like `provenance.captureDiffs` without touching the user's files), or pass
+ * nothing to clear the pin and resume normal config loading.
  */
 export function clearConfigCache(override?: HashPilotConfig): void {
-  _cachedConfig = override ?? null;
+  _pinnedConfig = override ?? null;
 }
 
 // ── Factory ────────────────────────────────────────────────────────────

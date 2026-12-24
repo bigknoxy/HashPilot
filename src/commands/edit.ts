@@ -5,8 +5,22 @@ import {
   editManySerial,
   resolveContent,
   finish,
+  usageError,
 } from "../core/index";
-import { withEditFlags, withProvenance } from "./shared";
+import { withEditFlags, withProvenance, parseRange, parsePolicyFlag } from "./shared";
+
+/** Parse `--range` and `--policy` once; malformed flags are usage errors, not crashes. */
+function parseEditAddressing(opts: any): { range?: { start: number; end: number }; policy?: any } | { error: string } {
+  let range: { start: number; end: number } | undefined;
+  if (opts.range !== undefined) {
+    const parsed = parseRange(opts.range);
+    if ("error" in parsed) return parsed;
+    range = parsed.range;
+  }
+  const policy = parsePolicyFlag(opts.policy);
+  if ("error" in policy) return policy;
+  return { range, policy: policy.policy };
+}
 
 /** Register the `edit` command group. */
 export function register(program: Command): void {
@@ -24,6 +38,8 @@ export function register(program: Command): void {
   )
 
     .action(async (file: string, operation: string, opts) => {
+      const addressing = parseEditAddressing(opts);
+      if ("error" in addressing) return usageError(addressing.error, { path: file });
       const result = await routeEdit({
         filePath: file,
         operation,
@@ -31,14 +47,14 @@ export function register(program: Command): void {
         oldHash: opts.oldHash,
         newContent: await resolveContent(opts.newContent),
         oldContent: opts.oldContent,
-        range: opts.range ? (([s, e]: number[]) => ({ start: s, end: e }))(opts.range.split(":").map(Number)) : undefined,
+        range: addressing.range,
         oldName: opts.oldName,
         newName: opts.newName,
         symbolName: opts.symbol,
         newBody: await resolveContent(opts.newBody),
         importSpec: opts.importSpec,
         content: await resolveContent(opts.content),
-        policy: opts.policy ? JSON.parse(opts.policy) : undefined,
+        policy: addressing.policy,
         useConfigPolicy: opts.defaultConfig,
         dryRun: opts.dryRun,
         includeSource: opts.includeSource,
@@ -64,6 +80,8 @@ export function register(program: Command): void {
   )
 
     .action(async (operation: string, files: string[], opts) => {
+      const addressing = parseEditAddressing(opts);
+      if ("error" in addressing) return usageError(addressing.error);
       const batchParams = {
         files,
         operation,
@@ -71,14 +89,14 @@ export function register(program: Command): void {
         oldHash: opts.oldHash,
         newContent: await resolveContent(opts.newContent),
         oldContent: opts.oldContent,
-        range: opts.range ? (([s, e]: number[]) => ({ start: s, end: e }))(opts.range.split(":").map(Number)) : undefined,
+        range: addressing.range,
         oldName: opts.oldName,
         newName: opts.newName,
         symbolName: opts.symbol,
         newBody: await resolveContent(opts.newBody),
         importSpec: opts.importSpec,
         content: await resolveContent(opts.content),
-        policy: opts.policy ? JSON.parse(opts.policy) : undefined,
+        policy: addressing.policy,
         dryRun: opts.dryRun,
         includeSource: opts.includeSource,
         actor: opts.actor,

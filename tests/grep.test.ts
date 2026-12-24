@@ -122,6 +122,16 @@ describe("grepMany", () => {
     expect(limited.error).toBeUndefined();
   });
 
+  test("maxResults is a global cap across files, not only grep -m per file", async () => {
+    const dir = join(TMP_DIR, "cap");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "one.ts"), "TARGET\nTARGET\n");
+    writeFileSync(join(dir, "two.ts"), "TARGET\nTARGET\n");
+    const result = await grepMany("TARGET", [dir], { maxResults: 1 });
+    expect(result.error).toBeUndefined();
+    expect(result.results.length).toBe(1);
+  });
+
   test("no match returns empty results (exit code 1)", async () => {
     const result = await grepMany("NonExistentPatternXYZ_", [TMP_DIR]);
     expect(result.results).toEqual([]);

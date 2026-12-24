@@ -4,6 +4,7 @@ import {
   loadConfig,
   recordEvent,
   finish,
+  usageError,
   DEFAULT_SOURCE_GLOBS,
 } from "../core/index";
 import type { SearchResult } from "../core/index";
@@ -40,6 +41,9 @@ export function register(program: Command): void {
 
     .action(async (query: string, paths: string[], opts) => {
       const start = Date.now();
+      if (!ENGINE_CHOICES.includes(opts.engine)) {
+        return usageError(`Invalid --engine "${opts.engine}": expected one of ${ENGINE_CHOICES.join(", ")}.`);
+      }
       const config = loadConfig();
       // Config defaults apply only when the CLI flag is left at its "auto" default.
       const engine = (opts.engine === "auto" && config.search?.engine ? config.search.engine : opts.engine) as

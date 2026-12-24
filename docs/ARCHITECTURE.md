@@ -135,6 +135,9 @@ highest-frequency operations.
   - If match: performs the replacement at byte range
   - If stale: auto-recovers by re-reading the file
   - Returns `{ success, stale, newHash?, fileHash?, newRange?, error? }`
+  - Reads the file once: the decoded raw text is reused to encode the write and
+    to snapshot the pre-edit bytes, instead of re-reading the target three
+    times across `readDecoded` → `recordSnapshot` → `atomicWrite`.
   - **`newHash` is the hash of the content that was written, not of the file (#101).**
     The success path used to return the whole-file hash while every `STALE_ANCHOR`
     path returned the range hash, so the one field meant two incompatible things and
@@ -149,7 +152,11 @@ highest-frequency operations.
 - Critical for concurrent editing scenarios where two agents may edit the same file
 
 #### `src/diff-engine.ts` — LCS-Based Unified Diff
-- Longest Common Subsequence (LCS) algorithm
+- Longest Common Subsequence (LCS) algorithm, preceded by common
+  prefix/suffix trimming. A one-line edit in a 12,000-line file reduces to a
+  1×1 LCS table instead of a 144M-cell matrix; the table itself is a flat
+  `Uint32Array` (4 bytes/cell) and an oversized middle falls back to a valid
+  remove-all/add-all hunk instead of allocating an unbounded matrix.
 - Generates unified diffs (`diff -u` format)
 - Applies patches with fuzzy matching, tolerance in lines (`fuzzyMatch`, default 3)
 - `fuzzyMatch: 0` is **strict mode**: the hunk applies at exactly the recorded offset
@@ -285,11 +292,17 @@ highest-frequency operations.
   `/etc`, shell startup files, and HashPilot's own telemetry log. Deny targets are
   themselves realpath-resolved (on macOS `/etc` is a symlink to `/private/etc`).
 - Widened by `allowedRoots` in config or `--allowed-root`; disabled by `--allow-outside-root`.
-- `safeWrite` is the single write path used by every edit route. It snapshots the
-  file's pre-edit bytes, then writes atomically: sibling temp file → `fsync` →
-  `rename` over the target → `fsync` of the directory, with the target's mode
-  preserved. A crash mid-write leaves the original byte-identical, and orphaned
-  `.hashpilot-tmp-*` files older than an hour are swept after each write.
+- `safeWrite` is the single write path used by every edit route. It reads the
+  target once (encoding + pre-edit snapshot share that read), then writes
+  atomically: sibling temp file → `fsync` → `rename` over the target → `fsync`
+  of the directory, with the target's mode preserved. A crash mid-write leaves
+  the original byte-identical. Orphaned `.hashpilot-tmp-*` files older than an
+  hour are swept at most once per directory per 5 minutes, rather than
+  `readdirSync`-scanning the whole directory on every single write.
+- `atomicWrite(resolved, content, { encoded: true })` lets a caller that already
+  encoded for the target skip the redundant read/decode/re-encode pass.
+- Direct `ast *` and `replace-hash` commands take the same advisory lock and
+  (for AST edits) compare-and-swap check as `routeEdit`; see `locking.ts`.
 
 #### `src/core/encoding.ts` — Byte Fidelity (#30)
 - A structured editor's one non-negotiable property is that it must not change
@@ -304,7 +317,13 @@ highest-frequency operations.
   on plain-LF text and never sees a `\r`. `encodeText(text, encoding)` puts the
   original layout back at write time. `readDecoded(path)` is the read-side entry
   point, used by `read.ts`, `hash-edit.ts`, `diff-engine.ts`, `plan-executor.ts`,
-  and `router.ts`.
+  and `router.ts`. It decodes raw bytes with `TextDecoder(..., { ignoreBOM: true })`
+  because `Bun.file().text()` strips a leading BOM; `decodeText` gets the real
+  `bom` flag and writes cannot silently drop it.
+- **Fast path for the common LF-only file.** `decodeText` checks `indexOf("\r")`
+  before the regex/line-array loop, and `encodeText` skips the per-line split for
+  consistent BOM-free files, using a single `replace` for CRLF/CR. Behavior is
+  identical for every layout; only the allocation and scan work changes.
 - **Write side.** `paths.ts` re-applies the *target file's* layout inside both
   `safeWrite` and `atomicWrite`. It re-decodes the incoming content first, so the
   transform is correct whether the caller handed back normalized text or text still
@@ -364,6 +383,9 @@ highest-frequency operations.
 #### `src/core/locking.ts` — Advisory Locks and Concurrency (#21 / B18)
 - Lockfiles under `<project root>/.hashpilot/locks/`, named by a SHA-256 of the
   **absolute** target path, holding `{pid, nonce, ts, targets}`.
+- The direct `ast *` and `replace-hash` CLI commands use the same lock and CAS
+  path as `routeEdit` (through `commands/shared.ts` helpers), so bypassing the
+  router no longer bypasses multi-agent safety.
 - **Both halves of the lock path must be cwd-independent.** The directory is
   anchored to the *target file's* project root, not to `process.cwd()`: a
   cwd-relative directory combined with an absolute key means two agents editing
@@ -430,8 +452,12 @@ sequenceDiagram
   removes files the changeSet created, and refuses any file whose current hash no
   longer matches what the edit wrote (`HASH_MISMATCH`, exit 3) unless `--force`.
 - An undo is not itself snapshotted, so `undo --last` cannot ping-pong.
-- Retention: 200 changeSets / 7 days by default, pruned on every invocation;
-  configurable under `snapshots` in `.hashpilot.json`.
+- Retention: 200 changeSets / 7 days by default, enforced lazily on the next
+  recorded snapshot (schedule via the CLI preAction, prune when a snapshot is
+  written) so read-only commands never parse `index.jsonl`; configurable under
+  `snapshots` in `.hashpilot.json`. The prune path parses `index.jsonl` once (it
+  used to call `readIndex()` and then `listChangeSets()`, which read the whole
+  index a second time) and swallows unreadable-index errors as best effort.
 
 #### `src/exit-codes.ts` — Agent-Facing Exit Contract
 - Maps `ErrorCode` → process exit code: `0` ok, `1` usage, `2` edit failed,

@@ -1,4 +1,13 @@
 import type { Command } from "commander";
+import {
+  acquireLock,
+  LOCK_TIMEOUT_MS,
+  LockAcquireError,
+  ErrorCode,
+  computeHash,
+  readDecoded,
+  safeWrite,
+} from "../core/index";
 
 /**
  * Parse `--range`. Accepts `N` (meaning `N:N`) or `N:M`, both 1-indexed and
@@ -62,4 +71,133 @@ export function withPreview(cmd: Command, dryRunDescription = "Preview without w
   return cmd
     .option("--dry-run", dryRunDescription)
     .option("--include-source", "On a dry run, return the whole post-edit file instead of a diff");
+}
+
+/** Parse inline `--policy <json>` as a usage error instead of a raw exception. */
+export function parsePolicyFlag(raw: string | undefined): { policy?: any } | { error: string } {
+  if (!raw) return {};
+  try {
+    return { policy: JSON.parse(raw) };
+  } catch {
+    return { error: "Invalid --policy JSON: expected a RoutePolicy object." };
+  }
+}
+
+/** Lock a direct edit command and run it; dry runs never take the lock. */
+export async function withEditLock<T>(
+  file: string,
+  dryRun: boolean,
+  fn: () => Promise<T>,
+  onLockFailure: (message: string, recovery: string) => T,
+): Promise<T> {
+  let release: (() => void) | undefined;
+  if (!dryRun) {
+    try {
+      release = await acquireLock(file, { timeoutMs: LOCK_TIMEOUT_MS });
+    } catch (e: any) {
+      const detail = e instanceof LockAcquireError ? e.message : e?.message ?? String(e);
+      return onLockFailure(
+        `Could not lock ${file}: ${detail}`,
+        "Another edit holds this file. Wait and retry.",
+      );
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    release?.();
+  }
+}
+
+/**
+ * Read → edit → CAS → write for a direct AST command, matching routeEdit's
+ * guarantees (advisory lock, compare-and-swap before the write). Previously the
+ * direct `ast *` commands read and wrote with no lock or CAS, so two concurrent
+ * agents could both report success while one overwrote the other.
+ */
+export async function guardedDirectEdit<T extends {
+  success: boolean;
+  newSource?: string;
+  message?: string;
+  errorCode?: string;
+  recovery?: string;
+}>(
+  file: string,
+  operation: string,
+  dryRun: boolean,
+  compute: (source: string) => T,
+): Promise<{ result: T; source: string }> {
+  return withEditLock(
+    file,
+    dryRun,
+    async () => {
+      let source: string;
+      try {
+        source = (await readDecoded(file)).text;
+      } catch (e: any) {
+        return {
+          result: {
+            success: false,
+            path: file,
+            operation,
+            changes: 0,
+            message: `Failed to read file: ${e.message}`,
+            errorCode: ErrorCode.FILE_NOT_FOUND,
+          } as unknown as T,
+          source: "",
+        };
+      }
+      const casHash = computeHash(source);
+      const result = compute(source);
+      if (result.success && result.newSource !== undefined && !dryRun) {
+        let now: string;
+        try {
+          now = (await readDecoded(file)).text;
+        } catch (e: any) {
+          return {
+            result: {
+              ...result,
+              success: false,
+              newSource: undefined,
+              stale: true,
+              message: `CAS failed for ${file}: file could not be re-read (${e.message})`,
+              errorCode: ErrorCode.STALE_ANCHOR,
+              recovery: "Re-read the file and retry the edit.",
+            } as unknown as T,
+            source,
+          };
+        }
+        if (computeHash(now) !== casHash) {
+          return {
+            result: {
+              ...result,
+              success: false,
+              newSource: undefined,
+              stale: true,
+              newCurrentHash: computeHash(now),
+              message: `CAS failed for ${file}: file changed while editing`,
+              errorCode: ErrorCode.STALE_ANCHOR,
+              recovery: "Re-read the file and retry the edit.",
+            } as unknown as T,
+            source,
+          };
+        }
+        await safeWrite(file, result.newSource);
+      }
+      return { result, source };
+    },
+    (message, recovery) => ({
+      result: {
+        success: false,
+        path: file,
+        operation,
+        changes: 0,
+        stale: true,
+        message,
+        errorCode: ErrorCode.LOCK_TIMEOUT,
+        recovery,
+      } as unknown as T,
+      source: "",
+    }),
+  );
 }

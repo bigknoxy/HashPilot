@@ -6,10 +6,12 @@ import pkg from "../package.json" with { type: "json" };
 import {
   loadConfig,
   setActiveConfigPath,
+  setBootstrappedConfig,
+  clearConfigCache,
   createChangeSet,
   configureSnapshots,
   setCurrentChangeSet,
-  pruneSnapshots,
+  scheduleSnapshotPrune,
   PathDeniedError,
   configureWriteBoundary,
   finish,
@@ -84,6 +86,13 @@ program
     if (warnDeprecate) process.stderr.write("[deprecation] --json is deprecated; use --format json\n");
     setActiveConfigPath(globals.config);
     const config = loadConfig();
+    // The MCP server is a long-lived process: do not pin config at startup so
+    // edits made during the session see config changes. Every other command is
+    // one-shot, so reusing the bootstrap config avoids re-reading/parsing it.
+    const longLived = path[0] === "mcp";
+    setBootstrappedConfig(longLived ? undefined : config);
+    if (longLived) clearConfigCache();
+    else clearConfigCache(config);
     configureWriteBoundary({
       allowOutsideRoot: Boolean(globals.allowOutsideRoot),
       allowedRoots: [...(config.allowedRoots || []), ...(globals.allowedRoot || [])],
@@ -98,7 +107,9 @@ program
     // has a unit to work in even for commands that never mint one themselves.
     configureSnapshots(config.snapshots);
     setCurrentChangeSet(config.snapshots?.enabled === false ? null : createChangeSet());
-    pruneSnapshots();
+    // Defer retention pruning until a snapshot is actually recorded, so
+    // read-only commands never read/parse the snapshot index.
+    scheduleSnapshotPrune();
   });
 registerRead(program);
 registerHash(program);

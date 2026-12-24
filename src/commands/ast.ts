@@ -13,11 +13,10 @@ import {
   toPreview,
   ErrorCode,
   buildProvenanceFields,
-  safeWrite,
   finish,
 } from "../core/index";
 import type { TelemetryEvent } from "../core/telemetry";
-import { withPreview, withProvenance } from "./shared";
+import { withPreview, withProvenance, guardedDirectEdit } from "./shared";
 
 /** Register the `ast` command group. */
 export function register(program: Command): void {
@@ -59,6 +58,26 @@ export function register(program: Command): void {
     });
   }
 
+  async function runEdit(
+    file: string,
+    operation: string,
+    opts: any,
+    compute: (source: string) => any,
+  ): Promise<void> {
+    const start = Date.now();
+    const { result, source } = await guardedDirectEdit(file, operation, Boolean(opts.dryRun), compute);
+    recordProvenanceEvent({
+      operation, route: "ast", file,
+      language: detectLanguage(file) || undefined,
+      success: result.success, elapsed_ms: Date.now() - start,
+      errorCode: result.success ? undefined : ((result.errorCode as ErrorCode | undefined) ?? ErrorCode.UNKNOWN),
+      source: source || undefined, newSource: result.newSource, filePath: file,
+      actor: opts.actor, taskId: opts.taskId, reason: opts.reason,
+    });
+    // A dry run previews the change; it does not hand back the whole file (#98).
+    finish(opts.dryRun ? toPreview(result, source, file, opts.includeSource) : result);
+  }
+
   withProvenance(
     withPreview(
       astCmd
@@ -76,22 +95,7 @@ export function register(program: Command): void {
   )
 
     .action(async (file: string, oldName: string, newName: string, opts) => {
-      const start = Date.now();
-      const content = await Bun.file(file).text();
-      const result = renameSymbol(content, file, oldName, newName);
-      if (result.success && result.newSource && !opts.dryRun) {
-        await safeWrite(file, result.newSource);
-      }
-      recordProvenanceEvent({
-        operation: "rename-symbol", route: "ast", file,
-        language: detectLanguage(file) || undefined,
-        success: result.success, elapsed_ms: Date.now() - start,
-        errorCode: result.success ? undefined : ErrorCode.PARSE_ERROR,
-        source: content, newSource: result.newSource, filePath: file,
-        actor: opts.actor, taskId: opts.taskId, reason: opts.reason,
-      });
-      // A dry run previews the change; it does not hand back the whole file (#98).
-      finish(opts.dryRun ? toPreview(result, content, file, opts.includeSource) : result);
+      await runEdit(file, "rename-symbol", opts, (source) => renameSymbol(source, file, oldName, newName));
     });
 
   withProvenance(
@@ -107,24 +111,9 @@ export function register(program: Command): void {
   )
 
     .action(async (file: string, symbol: string, newBody: string, opts) => {
-      const start = Date.now();
       let body = newBody;
       if (newBody.startsWith("@")) body = await Bun.file(newBody.slice(1)).text();
-      const content = await Bun.file(file).text();
-      const result = replaceBody(content, file, symbol, body);
-      if (result.success && result.newSource && !opts.dryRun) {
-        await safeWrite(file, result.newSource);
-      }
-      recordProvenanceEvent({
-        operation: "replace-body", route: "ast", file,
-        language: detectLanguage(file) || undefined,
-        success: result.success, elapsed_ms: Date.now() - start,
-        errorCode: result.success ? undefined : ErrorCode.PARSE_ERROR,
-        source: content, newSource: result.newSource, filePath: file,
-        actor: opts.actor, taskId: opts.taskId, reason: opts.reason,
-      });
-      // A dry run previews the change; it does not hand back the whole file (#98).
-      finish(opts.dryRun ? toPreview(result, content, file, opts.includeSource) : result);
+      await runEdit(file, "replace-body", opts, (source) => replaceBody(source, file, symbol, body));
     });
 
   withProvenance(
@@ -139,22 +128,7 @@ export function register(program: Command): void {
   )
 
     .action(async (file: string, importSpec: string, opts) => {
-      const start = Date.now();
-      const content = await Bun.file(file).text();
-      const result = addImport(content, file, importSpec);
-      if (result.success && result.newSource && !opts.dryRun) {
-        await safeWrite(file, result.newSource);
-      }
-      recordProvenanceEvent({
-        operation: "add-import", route: "ast", file,
-        language: detectLanguage(file) || undefined,
-        success: result.success, elapsed_ms: Date.now() - start,
-        errorCode: result.success ? undefined : ErrorCode.PARSE_ERROR,
-        source: content, newSource: result.newSource, filePath: file,
-        actor: opts.actor, taskId: opts.taskId, reason: opts.reason,
-      });
-      // A dry run previews the change; it does not hand back the whole file (#98).
-      finish(opts.dryRun ? toPreview(result, content, file, opts.includeSource) : result);
+      await runEdit(file, "add-import", opts, (source) => addImport(source, file, importSpec));
     });
 
   withProvenance(
@@ -169,22 +143,7 @@ export function register(program: Command): void {
   )
 
     .action(async (file: string, importSpec: string, opts) => {
-      const start = Date.now();
-      const content = await Bun.file(file).text();
-      const result = removeImport(content, file, importSpec);
-      if (result.success && result.newSource && !opts.dryRun) {
-        await safeWrite(file, result.newSource);
-      }
-      recordProvenanceEvent({
-        operation: "remove-import", route: "ast", file,
-        language: detectLanguage(file) || undefined,
-        success: result.success, elapsed_ms: Date.now() - start,
-        errorCode: result.success ? undefined : ErrorCode.PARSE_ERROR,
-        source: content, newSource: result.newSource, filePath: file,
-        actor: opts.actor, taskId: opts.taskId, reason: opts.reason,
-      });
-      // A dry run previews the change; it does not hand back the whole file (#98).
-      finish(opts.dryRun ? toPreview(result, content, file, opts.includeSource) : result);
+      await runEdit(file, "remove-import", opts, (source) => removeImport(source, file, importSpec));
     });
 
   withProvenance(
@@ -200,24 +159,9 @@ export function register(program: Command): void {
   )
 
     .action(async (file: string, symbol: string, content: string, opts) => {
-      const start = Date.now();
       let c = content;
       if (c.startsWith("@")) c = await Bun.file(c.slice(1)).text();
-      const src = await Bun.file(file).text();
-      const result = insertBeforeSymbol(src, file, symbol, c);
-      if (result.success && result.newSource && !opts.dryRun) {
-        await safeWrite(file, result.newSource);
-      }
-      recordProvenanceEvent({
-        operation: "insert-before", route: "ast", file,
-        language: detectLanguage(file) || undefined,
-        success: result.success, elapsed_ms: Date.now() - start,
-        errorCode: result.success ? undefined : ErrorCode.PARSE_ERROR,
-        source: src, newSource: result.newSource, filePath: file,
-        actor: opts.actor, taskId: opts.taskId, reason: opts.reason,
-      });
-      // A dry run previews the change; it does not hand back the whole file (#98).
-      finish(opts.dryRun ? toPreview(result, src, file, opts.includeSource) : result);
+      await runEdit(file, "insert-before", opts, (source) => insertBeforeSymbol(source, file, symbol, c));
     });
 
   withProvenance(
@@ -233,23 +177,8 @@ export function register(program: Command): void {
   )
 
     .action(async (file: string, symbol: string, content: string, opts) => {
-      const start = Date.now();
       let c = content;
       if (c.startsWith("@")) c = await Bun.file(c.slice(1)).text();
-      const src = await Bun.file(file).text();
-      const result = insertAfterSymbol(src, file, symbol, c);
-      if (result.success && result.newSource && !opts.dryRun) {
-        await safeWrite(file, result.newSource);
-      }
-      recordProvenanceEvent({
-        operation: "insert-after", route: "ast", file,
-        language: detectLanguage(file) || undefined,
-        success: result.success, elapsed_ms: Date.now() - start,
-        errorCode: result.success ? undefined : ErrorCode.PARSE_ERROR,
-        source: src, newSource: result.newSource, filePath: file,
-        actor: opts.actor, taskId: opts.taskId, reason: opts.reason,
-      });
-      // A dry run previews the change; it does not hand back the whole file (#98).
-      finish(opts.dryRun ? toPreview(result, src, file, opts.includeSource) : result);
+      await runEdit(file, "insert-after", opts, (source) => insertAfterSymbol(source, file, symbol, c));
     });
 }

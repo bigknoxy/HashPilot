@@ -135,6 +135,29 @@ export function parseSource(parser: Parser, source: string) {
   });
 }
 
+/**
+ * Scoped parse cache: a single gated operation parses the same source up to
+ * three times (pre-gate, operation, post-gate). Reusing one tree inside that
+ * call avoids the duplicate parses without retaining any tree between calls —
+ * the cache is cleared as soon as the outermost gate returns. Memory stays
+ * bounded by the one operation in flight.
+ */
+let scopedParseCache: { parser: Parser; source: string; tree: Parser.Tree } | null = null;
+let scopedParseDepth = 0;
+
+function parseCached(parser: Parser, source: string): Parser.Tree {
+  if (
+    scopedParseCache &&
+    scopedParseCache.parser === parser &&
+    scopedParseCache.source === source
+  ) {
+    return scopedParseCache.tree;
+  }
+  const tree = parseSource(parser, source);
+  if (scopedParseDepth > 0) scopedParseCache = { parser, source, tree };
+  return tree;
+}
+
 /** Detect language from file path. Returns null for unsupported files. */
 export function detectLanguage(filePath: string): string | null {
   for (const [ext, lang] of EXTENSION_MAP) {
@@ -358,7 +381,7 @@ export function findSymbolsDetailed(source: string, filePath: string): SymbolSea
   if (!cfg) return empty;
   const parser = getParser(lang);
   if (!parser) return empty;
-  const tree = parseSource(parser, source);
+  const tree = parseCached(parser, source);
   const symbols: SymbolInfo[] = [];
   let truncated = false;
 
@@ -539,7 +562,7 @@ function renameSymbolUnchecked(
   const parser = getParser(lang);
   if (!parser) return { success: false, path: filePath, operation: "rename-symbol", changes: 0, message: "Parser unavailable", errorCode: ErrorCode.UNSUPPORTED_LANGUAGE };
 
-  const tree = parseSource(parser, source);
+  const tree = parseCached(parser, source);
   let changes = 0;
   const edits: { start: number; end: number; text: string }[] = [];
 
@@ -600,7 +623,7 @@ function replaceBodyUnchecked(
   const parser = getParser(lang);
   if (!parser) return { success: false, path: filePath, operation: "replace-body", changes: 0, message: "Parser unavailable", errorCode: ErrorCode.UNSUPPORTED_LANGUAGE };
 
-  const tree = parseSource(parser, source);
+  const tree = parseCached(parser, source);
   const edits: { start: number; end: number; text: string }[] = [];
   let changes = 0;
 
@@ -1254,7 +1277,7 @@ function addImportUnchecked(
   const parser = getParser(lang);
   if (!parser) return { success: false, path: filePath, operation: "add-import", changes: 0, message: "Parser unavailable", errorCode: ErrorCode.UNSUPPORTED_LANGUAGE };
 
-  const tree = parseSource(parser, source);
+  const tree = parseCached(parser, source);
 
   // JavaScript has two module systems and only one of them takes `import`.
   // tree-sitter parses either, so the validity gate cannot tell them apart —
@@ -1382,7 +1405,7 @@ function removeImportUnchecked(
   if (!parser) {
     return { success: false, path: filePath, operation: "remove-import", changes: 0, message: "Parser unavailable", errorCode: ErrorCode.UNSUPPORTED_LANGUAGE };
   }
-  const tree = parseSource(parser, source);
+  const tree = parseCached(parser, source);
   const icfg = IMPORT_CONFIGS[lang];
 
   // --- Rust grouped-use: separate code path for surgical removal ---
@@ -2009,7 +2032,7 @@ function insertBeforeSymbolUnchecked(
   const parser = getParser(lang);
   if (!parser) return { success: false, path: filePath, operation: "insert-before", changes: 0, message: "Parser unavailable", errorCode: ErrorCode.UNSUPPORTED_LANGUAGE };
 
-  const tree = parseSource(parser, source);
+  const tree = parseCached(parser, source);
   const lookup = findInsertAnchor(tree, lang, symbolName);
   if (!lookup.node) return anchorFailure(source, filePath, "insert-before", symbolName, lookup);
 
@@ -2033,7 +2056,7 @@ function insertAfterSymbolUnchecked(
   const parser = getParser(lang);
   if (!parser) return { success: false, path: filePath, operation: "insert-after", changes: 0, message: "Parser unavailable", errorCode: ErrorCode.UNSUPPORTED_LANGUAGE };
 
-  const tree = parseSource(parser, source);
+  const tree = parseCached(parser, source);
   const lookup = findInsertAnchor(tree, lang, symbolName);
   if (!lookup.node) return anchorFailure(source, filePath, "insert-after", symbolName, lookup);
 
@@ -2153,7 +2176,7 @@ function insertParameterUnchecked(
   const parser = getParser(lang);
   if (!parser) return { success: false, path: filePath, operation: "insert-parameter", changes: 0, message: "Parser unavailable", errorCode: ErrorCode.UNSUPPORTED_LANGUAGE };
 
-  const tree = parseSource(parser, source);
+  const tree = parseCached(parser, source);
   let found = false;
   let insertPos = -1;
   let insertText = "";
@@ -2223,7 +2246,7 @@ function insertCallArgUnchecked(
   const parser = getParser(lang);
   if (!parser) return { success: false, path: filePath, operation: "insert-call-arg", changes: 0, message: "Parser unavailable", errorCode: ErrorCode.UNSUPPORTED_LANGUAGE };
 
-  const tree = parseSource(parser, source);
+  const tree = parseCached(parser, source);
   const edits: { start: number; end: number; text: string }[] = [];
 
   // Collect call_expression / call nodes where function name matches
@@ -2303,23 +2326,26 @@ export function firstParseError(source: string, filePath: string): ParseIssue | 
   if (!lang) return null;
   const parser = getParser(lang);
   if (!parser) return null;
-  const tree = parseSource(parser, source);
+  const tree = parseCached(parser, source);
   if (!tree.rootNode.hasError) return null;
 
-  // Walk to the deepest first offender so the reported position is the actual
-  // syntax problem, not the whole file.
+  // Iterative walk to the deepest first offender so the reported position is
+  // the actual syntax problem, not the whole file. A recursive walk can blow
+  // the JS stack on a pathologically nested error tree.
   let found: Parser.SyntaxNode | null = null;
-  const visit = (node: Parser.SyntaxNode): boolean => {
+  const stack: Parser.SyntaxNode[] = [tree.rootNode];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
     if (node.type === "ERROR" || node.isMissing) {
       found = node;
-      return true;
+      break;
     }
-    for (const child of node.children) {
-      if (child.hasError && visit(child)) return true;
+    // Push children in reverse so the first offender in source order is popped first.
+    for (let i = node.children.length - 1; i >= 0; i--) {
+      const child = node.children[i];
+      if (child.hasError) stack.push(child);
     }
-    return false;
-  };
-  visit(tree.rootNode);
+  }
   const node: Parser.SyntaxNode = found ?? tree.rootNode;
   return {
     line: node.startPosition.row + 1,
@@ -2370,32 +2396,38 @@ function gated<F extends (source: string, filePath: string, ...rest: never[]) =>
   operation: string,
 ): F {
   return function (this: unknown, source: string, filePath: string, ...rest: never[]): ASTEditResult {
-    const before = firstParseError(source, filePath);
-    if (before && !allowParseErrors) {
-      return parseErrorResult(
-        filePath,
-        operation,
-        `File has a syntax error at line ${before.line}:${before.column} (${before.nodeType}); refusing to edit a tree that did not parse cleanly. Fix the file, or pass --allow-parse-errors.`,
-        before,
-      );
-    }
+    scopedParseDepth++;
+    try {
+      const before = firstParseError(source, filePath);
+      if (before && !allowParseErrors) {
+        return parseErrorResult(
+          filePath,
+          operation,
+          `File has a syntax error at line ${before.line}:${before.column} (${before.nodeType}); refusing to edit a tree that did not parse cleanly. Fix the file, or pass --allow-parse-errors.`,
+          before,
+        );
+      }
 
-    const result = fn(source, filePath, ...rest);
-    if (!result.success || result.newSource === undefined) return result;
+      const result = fn(source, filePath, ...rest);
+      if (!result.success || result.newSource === undefined) return result;
 
-    // Only meaningful when the input was clean: an already-broken file is
-    // expected to still be broken afterwards.
-    if (before) return result;
-    const after = firstParseError(result.newSource, filePath);
-    if (after) {
-      return parseErrorResult(
-        filePath,
-        operation,
-        `Edit was discarded: the result does not parse (syntax error at line ${after.line}:${after.column} — ${after.nodeType}). The input parsed cleanly, so this edit would have corrupted the file.`,
-        after,
-      );
+      // Only meaningful when the input was clean: an already-broken file is
+      // expected to still be broken afterwards.
+      if (before) return result;
+      const after = firstParseError(result.newSource, filePath);
+      if (after) {
+        return parseErrorResult(
+          filePath,
+          operation,
+          `Edit was discarded: the result does not parse (syntax error at line ${after.line}:${after.column} — ${after.nodeType}). The input parsed cleanly, so this edit would have corrupted the file.`,
+          after,
+        );
+      }
+      return result;
+    } finally {
+      scopedParseDepth--;
+      if (scopedParseDepth === 0) scopedParseCache = null;
     }
-    return result;
   } as F;
 }
 

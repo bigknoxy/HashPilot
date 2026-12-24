@@ -517,18 +517,15 @@ export async function verifyChanges(
   const fileHashes: Record<string, string> = {};
   const timeout = options.timeout ?? 30000;
 
-  // Snapshot originals for revert-on-failure
+  // Snapshot originals for revert-on-failure and hash the same read once.
+  // Reading every file twice (once for originals, once for fileHashes) was
+  // pure duplicate I/O on the revert-on-failure path.
   const originals = new Map<string, string>();
-  if (options.revertOnFailure) {
-    for (const f of files) {
-      try { originals.set(f, await Bun.file(f).text()); } catch {}
-    }
-  }
-
   for (const f of files) {
     try {
       const content = await Bun.file(f).text();
       fileHashes[f] = computeHash(content);
+      if (options.revertOnFailure) originals.set(f, content);
     } catch {
       fileHashes[f] = "ERROR";
     }

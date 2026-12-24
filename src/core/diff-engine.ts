@@ -39,23 +39,39 @@ export interface PatchResult {
 
 // --- LCS-based diff ---
 
-function lcsTable(a: string[], b: string[]): number[][] {
+/**
+ * Hard ceiling on the dense LCS table (cells, not bytes). With a flat
+ * Uint32Array that is 4 bytes/cell, so 4M cells is 16 MB — big enough for
+ * normal edit regions and small enough that a pathological whole-file rewrite
+ * cannot allocate hundreds of megabytes and take down the process.
+ */
+const MAX_LCS_CELLS = 4_000_000;
+
+/** Flat typed-array LCS table: 4 bytes per cell instead of a JS number array per row. */
+function lcsTable(a: string[], b: string[]): Uint32Array {
   const m = a.length;
   const n = b.length;
-  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  const stride = n + 1;
+  const dp = new Uint32Array((m + 1) * stride);
   for (let i = 1; i <= m; i++) {
+    const row = i * stride;
+    const prev = (i - 1) * stride;
+    const ai = a[i - 1];
     for (let j = 1; j <= n; j++) {
-      if (a[i - 1] === b[j - 1]) {
-        dp[i][j] = dp[i - 1][j - 1] + 1;
+      if (ai === b[j - 1]) {
+        dp[row + j] = dp[prev + j - 1] + 1;
       } else {
-        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
+        const up = dp[prev + j];
+        const left = dp[row + j - 1];
+        dp[row + j] = up >= left ? up : left;
       }
     }
   }
   return dp;
 }
 
-function backtrack(a: string[], b: string[], dp: number[][]): DiffOp[] {
+function backtrack(a: string[], b: string[], dp: Uint32Array): DiffOp[] {
+  const stride = b.length + 1;
   const result: DiffOp[] = [];
   let i = a.length;
   let j = b.length;
@@ -64,7 +80,7 @@ function backtrack(a: string[], b: string[], dp: number[][]): DiffOp[] {
       result.push({ type: "same", line: a[i - 1] });
       i--;
       j--;
-    } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
+    } else if (j > 0 && (i === 0 || dp[i * stride + j - 1] >= dp[(i - 1) * stride + j])) {
       result.push({ type: "added", line: b[j - 1] });
       j--;
     } else {
@@ -74,6 +90,53 @@ function backtrack(a: string[], b: string[], dp: number[][]): DiffOp[] {
   }
   result.reverse();
   return result;
+}
+
+/**
+ * Build the edit op stream for two line arrays.
+ *
+ * Strips the common prefix and suffix before running LCS. A one-line edit in a
+ * 10,000-line file leaves a 1×1 table instead of a 100M-cell matrix — the
+ * common case becomes O(n) instead of O(n²) memory and time. If the remaining
+ * middle is still too large for the dense table, emit a full replace middle
+ * (still a valid diff that applies back to `b`) rather than allocating it.
+ */
+function diffOps(a: string[], b: string[]): DiffOp[] {
+  let prefix = 0;
+  const maxPrefix = Math.min(a.length, b.length);
+  while (prefix < maxPrefix && a[prefix] === b[prefix]) prefix++;
+
+  let suffix = 0;
+  const maxSuffix = Math.min(a.length, b.length) - prefix;
+  while (
+    suffix < maxSuffix &&
+    a[a.length - 1 - suffix] === b[b.length - 1 - suffix]
+  ) {
+    suffix++;
+  }
+
+  const oldMid = a.slice(prefix, a.length - suffix);
+  const newMid = b.slice(prefix, b.length - suffix);
+
+  let midOps: DiffOp[];
+  if (oldMid.length * newMid.length > MAX_LCS_CELLS) {
+    midOps = [
+      ...oldMid.map((line): DiffOp => ({ type: "removed", line })),
+      ...newMid.map((line): DiffOp => ({ type: "added", line })),
+    ];
+  } else if (oldMid.length === 0) {
+    midOps = newMid.map((line): DiffOp => ({ type: "added", line }));
+  } else if (newMid.length === 0) {
+    midOps = oldMid.map((line): DiffOp => ({ type: "removed", line }));
+  } else {
+    midOps = backtrack(oldMid, newMid, lcsTable(oldMid, newMid));
+  }
+
+  const ops: DiffOp[] = [];
+  for (let i = 0; i < prefix; i++) ops.push({ type: "same", line: a[i] });
+  ops.push(...midOps);
+  for (let i = a.length - suffix; i < a.length; i++) ops.push({ type: "same", line: a[i] });
+  return ops;
 }
 
 interface DiffOp {
@@ -151,11 +214,12 @@ export function generateUnifiedDiff(
   filePath: string,
   contextLines: number = 3
 ): string {
+  if (oldSource === newSource) return "";
+
   const oldLines = oldSource.split("\n");
   const newLines = newSource.split("\n");
 
-  const dp = lcsTable(oldLines, newLines);
-  const ops = backtrack(oldLines, newLines, dp);
+  const ops = diffOps(oldLines, newLines);
   const hunks = groupHunks(ops, contextLines);
 
   if (hunks.length === 0) return "";

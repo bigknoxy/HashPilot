@@ -39,14 +39,30 @@ export async function grepMany(
     args.push("-E", pattern, ...paths);
 
     const result = await runCommand("grep", args);
+    // Sort roots and compile the column regex once per call, not once per
+    // output line. On a large search result the per-line form repeated the
+    // sort and RegExp compilation thousands of times.
+    const rootsByLength = [...new Set(paths)].sort((a, b) => b.length - a.length);
+    let columnRe: RegExp | null = null;
+    try {
+      const source = options.wordMatch ? `\\b(?:${pattern})\\b` : pattern;
+      columnRe = new RegExp(source, options.ignoreCase ? "i" : "");
+    } catch {
+      // A POSIX ERE grep accepts but JS does not. Column 1 is the honest floor.
+    }
     const lines = result.stdout.split("\n").filter(Boolean);
     const results: GrepResult[] = lines.flatMap((line) => {
-      const parsed = parseGrepLine(line, paths);
+      const parsed = parseGrepLine(line, rootsByLength);
       if (!parsed) return [];
-      return [{ ...parsed, column: columnOf(parsed.content, pattern, options), match: pattern }];
+      return [{ ...parsed, column: columnOf(parsed.content, columnRe), match: pattern }];
     });
+    // `grep -m` is per-file, so a directory search could return far more than
+    // maxResults. Enforce the documented global cap after parsing.
+    const limited = options.maxResults && options.maxResults > 0
+      ? results.slice(0, options.maxResults)
+      : results;
 
-    return { pattern, results, elapsed_ms: Date.now() - start };
+    return { pattern, results: limited, elapsed_ms: Date.now() - start };
   } catch (e: any) {
     if (e?.code === 1 && !e.stderr) {
       return { pattern, results: [], elapsed_ms: Date.now() - start };
@@ -73,10 +89,9 @@ export async function grepMany(
  */
 function parseGrepLine(
   line: string,
-  roots: string[]
+  rootsByLength: string[]
 ): { path: string; line: number; content: string } | null {
-  const byLength = [...roots].sort((a, b) => b.length - a.length);
-  for (const root of byLength) {
+  for (const root of rootsByLength) {
     if (!line.startsWith(root)) continue;
     const rest = line.slice(root.length);
     // Either `:12:text` (the root was the file) or `/sub/f.ts:12:text` (the root
@@ -97,16 +112,11 @@ function parseGrepLine(
  * from it always landed at the start of the line while the field claimed
  * otherwise. It is recomputed in process because grep does not report it.
  */
-function columnOf(content: string, pattern: string, options: { ignoreCase?: boolean; wordMatch?: boolean }): number {
-  try {
-    const source = options.wordMatch ? `\\b(?:${pattern})\\b` : pattern;
-    const re = new RegExp(source, options.ignoreCase ? "i" : "");
-    const m = re.exec(content);
-    if (m) return m.index + 1;
-  } catch {
-    // A POSIX ERE grep accepts but JS does not. Column 1 is the honest floor.
-  }
-  return 1;
+function columnOf(content: string, re: RegExp | null): number {
+  if (!re) return 1;
+  re.lastIndex = 0;
+  const m = re.exec(content);
+  return m ? m.index + 1 : 1;
 }
 
 export interface SymbolLookupResult {
@@ -159,11 +169,15 @@ function runCommand(
 ): Promise<{ stdout: string; stderr: string; code: number }> {
   return new Promise((resolve, reject) => {
     const proc = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe"] });
-    let stdout = "";
-    let stderr = "";
-    proc.stdout.on("data", (d) => (stdout += d));
-    proc.stderr.on("data", (d) => (stderr += d));
+    // Buffer chunks and decode once: `stdout += chunk` coerced every chunk to
+    // a string and built an O(n²) rope for large searches.
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
+    proc.stdout.on("data", (d) => stdoutChunks.push(Buffer.isBuffer(d) ? d : Buffer.from(d)));
+    proc.stderr.on("data", (d) => stderrChunks.push(Buffer.isBuffer(d) ? d : Buffer.from(d)));
     proc.on("close", (code) => {
+      const stdout = Buffer.concat(stdoutChunks).toString("utf8");
+      const stderr = Buffer.concat(stderrChunks).toString("utf8");
       if (code === 1 && !stderr) {
         resolve({ stdout, stderr, code });
       } else if (code !== 0) {

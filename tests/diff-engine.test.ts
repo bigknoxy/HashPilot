@@ -120,6 +120,37 @@ describe("generateUnifiedDiff", () => {
   });
 });
 
+describe("large-file diff performance", () => {
+  test("a one-line edit in a 12k-line file is fast and produces a small hunk", () => {
+    const oldLines = Array.from({ length: 12000 }, (_, i) => `line ${i}`);
+    const newLines = [...oldLines];
+    newLines[6000] = "CHANGED";
+    const oldSrc = oldLines.join("\n");
+    const newSrc = newLines.join("\n");
+    const started = performance.now();
+    const diff = generateUnifiedDiff(oldSrc, newSrc, "big.txt");
+    const elapsed = performance.now() - started;
+    expect(elapsed).toBeLessThan(1500);
+    expect(diff).toContain("-line 6000");
+    expect(diff).toContain("+CHANGED");
+    expect(diff.split("\n").length).toBeLessThan(20);
+    const applied = applyPatchToSource(oldSrc, diff, { fuzzyMatch: 0 });
+    expect(applied.success).toBe(true);
+    expect(applied.newSource).toBe(newSrc);
+  });
+
+  test("a huge wholly-different middle falls back safely instead of allocating an O(n*m) table", () => {
+    const oldSrc = Array.from({ length: 3000 }, (_, i) => `old ${i}`).join("\n");
+    const newSrc = Array.from({ length: 3000 }, (_, i) => `new ${i}`).join("\n");
+    const started = performance.now();
+    const diff = generateUnifiedDiff(oldSrc, newSrc, "big.txt");
+    expect(performance.now() - started).toBeLessThan(2000);
+    const applied = applyPatchToSource(oldSrc, diff, { fuzzyMatch: 0 });
+    expect(applied.success).toBe(true);
+    expect(applied.newSource).toBe(newSrc);
+  });
+});
+
 describe("parsePatch", () => {
   test("parses a unified diff into hunks", () => {
     const patch = `--- a/foo.txt

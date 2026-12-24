@@ -10,6 +10,10 @@ import {
 import type { ProvenanceEntry } from "../src/core/provenance";
 import { clearConfigCache } from "../src/core/provenance";
 import { computeHash } from "../src/core/read";
+import { setActiveConfigPath } from "../src/core/config";
+import { mkdtempSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
 
 // Diff capture is opt-in (it writes source lines to the telemetry log), so the
 // tests below that assert on `diff` have to turn it on explicitly.
@@ -149,6 +153,30 @@ describe("buildProvenanceFields", () => {
     // When no actor provided and no config default, actor should be undefined
     const fields = buildProvenanceFields({ reason: "no actor test" });
     expect(fields.actor).toBeUndefined();
+  });
+
+  test("follows a changed active config path and file contents without clearConfigCache", () => {
+    const dir = mkdtempSync(join(tmpdir(), "hp-prov-cfg-"));
+    const priorHome = process.env.HOME;
+    try {
+      process.env.HOME = dir;
+      clearConfigCache();
+      const a = join(dir, "a.json");
+      const b = join(dir, "b.json");
+      writeFileSync(a, JSON.stringify({ provenance: { defaultActor: "actor-A" } }));
+      writeFileSync(b, JSON.stringify({ provenance: { defaultActor: "actor-B" } }));
+      setActiveConfigPath(a);
+      expect(buildProvenanceFields({ reason: "x" }).actor).toBe("actor-A");
+      setActiveConfigPath(b);
+      expect(buildProvenanceFields({ reason: "x" }).actor).toBe("actor-B");
+      writeFileSync(b, JSON.stringify({ provenance: { defaultActor: "actor-B2" } }));
+      expect(buildProvenanceFields({ reason: "x" }).actor).toBe("actor-B2");
+    } finally {
+      setActiveConfigPath(undefined);
+      if (priorHome === undefined) delete process.env.HOME;
+      else process.env.HOME = priorHome;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

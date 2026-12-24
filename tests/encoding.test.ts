@@ -80,6 +80,25 @@ describe("decodeText / encodeText (issue #30)", () => {
     const p = write("crlf", FIXTURES.crlf);
     expect((await readDecoded(p)).text).toBe(FIXTURES.lf);
   });
+
+  test("readDecoded keeps the BOM flag so a write cannot silently drop it", async () => {
+    const p = write("bom-lf", FIXTURES["bom-lf"]);
+    const decoded = await readDecoded(p);
+    expect(decoded.text.startsWith("alpha")).toBe(true);
+    expect(decoded.encoding.bom).toBe(true);
+    expect(encodeText(decoded.text, decoded.encoding)).toBe(FIXTURES["bom-lf"]);
+  });
+
+  test("LF-only fast path matches the slow path for every shape", () => {
+    const cases = ["", "solo", "a\nb", "a\nb\n", "\n", "a\n\n"];
+    for (const raw of cases) {
+      const { text, encoding } = decodeText(raw);
+      expect(encoding.bom).toBe(false);
+      expect(encoding.eol).toBe("\n");
+      expect(encoding.endings).toBeUndefined();
+      expect(encodeText(text, encoding)).toBe(raw);
+    }
+  });
 });
 
 describe("read tier sees normalized text (issue #30)", () => {

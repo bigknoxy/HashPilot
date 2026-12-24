@@ -63,6 +63,13 @@ let retention: SnapshotRetention = { ...DEFAULT_RETENTION };
 let enabled = true;
 /** ChangeSet the current command's writes belong to. Set by the CLI bootstrap. */
 let currentChangeSet: string | null = null;
+/**
+ * Retention pruning is deferred until a snapshot is actually recorded. Running
+ * it in the CLI preAction read the whole index on every read-only command
+ * (`read-hash`, `doctor`, `changesets`, ...), and an unreadable index could
+ * fail commands that never touch snapshots.
+ */
+let prunePending = false;
 
 export function configureSnapshots(options: Partial<SnapshotRetention> & { enabled?: boolean } = {}): void {
   if (options.enabled !== undefined) enabled = options.enabled;
@@ -75,6 +82,12 @@ export function resetSnapshots(): void {
   retention = { ...DEFAULT_RETENTION };
   enabled = true;
   currentChangeSet = null;
+  prunePending = false;
+}
+
+/** Request a lazy retention prune on the next recorded snapshot. */
+export function scheduleSnapshotPrune(): void {
+  prunePending = true;
 }
 
 export function setCurrentChangeSet(id: string | null): void {
@@ -104,13 +117,13 @@ export function snapshotRoot(): string {
  * that never opts in pays nothing. Failures here never propagate: losing a
  * snapshot must not turn a good edit into a failed one.
  */
-export function recordSnapshot(file: string, newContent: string): void {
+export function recordSnapshot(file: string, newContent: string, originalBytes?: Buffer | string): void {
   if (!enabled || !currentChangeSet) return;
   try {
     ensureDirs();
     let beforeHash: string | null = null;
-    if (existsSync(file)) {
-      const original = readFileSync(file);
+    const original = originalBytes ?? (existsSync(file) ? readFileSync(file) : undefined);
+    if (original !== undefined) {
       beforeHash = sha256(original);
       const objectPath = join(objectsDir(), beforeHash);
       // Content-addressed: identical bytes are stored once, so re-editing the
@@ -125,6 +138,10 @@ export function recordSnapshot(file: string, newContent: string): void {
       afterHash: sha256(newContent),
     };
     appendFileSync(indexFile(), JSON.stringify(record) + "\n", { mode: 0o600 });
+    if (prunePending) {
+      prunePending = false;
+      pruneSnapshots();
+    }
   } catch {
     // Snapshotting is best-effort by design; see the doc comment.
   }
@@ -143,12 +160,17 @@ export function readIndex(): SnapshotRecord[] {
 
 /** Newest changeSet first. */
 export function listChangeSets(limit = 20): ChangeSetSummary[] {
+  return listChangeSetsFrom(readIndex(), limit);
+}
+
+/** Build changeSet summaries from an already-read index, avoiding a second read. */
+function listChangeSetsFrom(records: SnapshotRecord[], limit: number): ChangeSetSummary[] {
   const byId = new Map<string, ChangeSetSummary>();
   // Append order breaks timestamp ties: two writes inside the same millisecond
   // carry identical ISO timestamps, and "newest first" must still be the order
   // they actually happened in.
   const order = new Map<string, number>();
-  for (const r of readIndex()) {
+  for (const r of records) {
     if (!order.has(r.changeSetId)) order.set(r.changeSetId, order.size);
     const existing = byId.get(r.changeSetId);
     if (existing) {
@@ -297,31 +319,41 @@ function atomicWriteSync(target: string, content: Buffer): void {
  * without bound in a long-running agent session.
  */
 export function pruneSnapshots(now: number = Date.now()): { changeSetsRemoved: number; objectsRemoved: number } {
-  if (!existsSync(indexFile())) return { changeSetsRemoved: 0, objectsRemoved: 0 };
-  const records = readIndex();
-  const sets = listChangeSets(Number.MAX_SAFE_INTEGER);
-  const cutoff = now - retention.maxAgeDays * 24 * 60 * 60 * 1000;
+  // Retention pruning is best-effort housekeeping, and it runs from the CLI
+  // preAction hook before every command. An unreadable/corrupt snapshot index
+  // must not fail an unrelated read-only command (`read-hash`, `doctor`, ...).
+  const noop = { changeSetsRemoved: 0, objectsRemoved: 0 };
+  if (!existsSync(indexFile())) return noop;
+  try {
+    const records = readIndex();
+    // Parse the index once: listChangeSets used to re-read it, doubling the cost
+    // of every CLI invocation because pruneSnapshots runs from the preAction hook.
+    const sets = listChangeSetsFrom(records, Number.MAX_SAFE_INTEGER);
+    const cutoff = now - retention.maxAgeDays * 24 * 60 * 60 * 1000;
 
-  const keep = new Set(
-    sets
-      .filter((s, i) => i < retention.maxChangeSets && Date.parse(s.timestamp) >= cutoff)
-      .map((s) => s.changeSetId),
-  );
-  const changeSetsRemoved = sets.length - keep.size;
-  if (changeSetsRemoved === 0) return { changeSetsRemoved: 0, objectsRemoved: 0 };
+    const keep = new Set(
+      sets
+        .filter((s, i) => i < retention.maxChangeSets && Date.parse(s.timestamp) >= cutoff)
+        .map((s) => s.changeSetId),
+    );
+    const changeSetsRemoved = sets.length - keep.size;
+    if (changeSetsRemoved === 0) return noop;
 
-  const kept = records.filter((r) => keep.has(r.changeSetId));
-  writeFileSync(indexFile(), kept.map((r) => JSON.stringify(r)).join("\n") + (kept.length ? "\n" : ""), { mode: 0o600 });
+    const kept = records.filter((r) => keep.has(r.changeSetId));
+    writeFileSync(indexFile(), kept.map((r) => JSON.stringify(r)).join("\n") + (kept.length ? "\n" : ""), { mode: 0o600 });
 
-  const live = new Set(kept.map((r) => r.beforeHash).filter((h): h is string => h !== null));
-  let objectsRemoved = 0;
-  if (existsSync(objectsDir())) {
-    for (const name of readdirSync(objectsDir())) {
-      if (live.has(name)) continue;
-      try { unlinkSync(join(objectsDir(), name)); objectsRemoved++; } catch { /* already gone */ }
+    const live = new Set(kept.map((r) => r.beforeHash).filter((h): h is string => h !== null));
+    let objectsRemoved = 0;
+    if (existsSync(objectsDir())) {
+      for (const name of readdirSync(objectsDir())) {
+        if (live.has(name)) continue;
+        try { unlinkSync(join(objectsDir(), name)); objectsRemoved++; } catch { /* already gone */ }
+      }
     }
+    return { changeSetsRemoved, objectsRemoved };
+  } catch {
+    return noop;
   }
-  return { changeSetsRemoved, objectsRemoved };
 }
 
 /**

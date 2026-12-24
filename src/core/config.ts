@@ -133,6 +133,19 @@ export function resetConfigWarningState(): void {
 }
 
 /**
+ * Config loaded once by the CLI bootstrap hook. A single CLI command used to
+ * read and JSON.parse the config files three times (preAction, router, and the
+ * provenance cache), which also stacked duplicate warnings in the envelope.
+ * The CLI is one process per invocation, so reusing its bootstrap result is
+ * safe; library callers and tests never set this and keep fresh loads.
+ */
+let bootstrappedConfig: HashPilotConfig | undefined;
+
+export function setBootstrappedConfig(config: HashPilotConfig | undefined): void {
+  bootstrappedConfig = config;
+}
+
+/**
  * The CLI-tier config path, set once from the global `--config` flag. Every
  * `loadConfig()` call without an explicit path falls back to it, so the router
  * and the preview command see the same file the user named.
@@ -144,6 +157,10 @@ export function setActiveConfigPath(path: string | undefined): void {
 }
 
 export function loadConfig(configPath: string | undefined = activeConfigPath): HashPilotConfig {
+  if (bootstrappedConfig && configPath === activeConfigPath) {
+    // Clone so a caller cannot mutate the process-wide bootstrap config.
+    return structuredClone(bootstrappedConfig);
+  }
   const paths: string[] = [];
 
   // Global config

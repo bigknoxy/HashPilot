@@ -102,7 +102,7 @@ export type {
 } from "./intent";
 export { executeIntent, executePlan } from "./plan-executor";
 export type { StepResult, PlanResult, IntentResult } from "./plan-executor";
-export { loadConfig, policyForce, setActiveConfigPath } from "./config";
+export { loadConfig, policyForce, setActiveConfigPath, setBootstrappedConfig } from "./config";
 export type { HashPilotConfig, RoutePolicy, TelemetryConfig, ProvenanceConfig, SnapshotConfig, SearchConfig } from "./config";
 export {
   recordSnapshot,
@@ -110,6 +110,7 @@ export {
   lastChangeSetId,
   undoChangeSet,
   pruneSnapshots,
+  scheduleSnapshotPrune,
   cleanOrphanTempFiles,
   configureSnapshots,
   resetSnapshots,
@@ -119,7 +120,7 @@ export {
   DEFAULT_RETENTION,
 } from "./snapshot";
 export type { SnapshotRecord, ChangeSetSummary, UndoResult, UndoFileResult, SnapshotRetention } from "./snapshot";
-export { createChangeSet, buildProvenanceFields, provenanceQuery, changeSetQuery, formatProvenanceHuman } from "./provenance";
+export { createChangeSet, buildProvenanceFields, provenanceQuery, changeSetQuery, formatProvenanceHuman, clearConfigCache } from "./provenance";
 export type { ProvenanceInput, ProvenanceEntry, ChangeSetResult } from "./provenance";
 export { doctor, detectInstallMode } from "./doctor";
 export type { DoctorReport, DoctorCheck, InstallMode } from "./doctor";

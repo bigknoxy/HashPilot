@@ -4,7 +4,7 @@ import { addWarning } from "./envelope";
 import { assertWritable, atomicWrite, PathDeniedError, type AssertWritableOptions } from "./paths";
 import { recordSnapshot } from "./snapshot";
 import { firstParseError } from "./ast-edit";
-import { readDecoded } from "./encoding";
+import { readDecoded, encodeText, type FileEncoding } from "./encoding";
 import {
   computeLineMetrics,
   describeLineMetrics,
@@ -32,6 +32,12 @@ export interface ReplaceHashOptions {
   noRecovery?: boolean;
   /** Write-boundary overrides forwarded to `assertWritable`. */
   pathOptions?: AssertWritableOptions;
+  /**
+   * Internal callback invoked after a non-dry-run write with the normalized
+   * post-edit file content. Lets `routeEdit` record provenance without a third
+   * read of the target, and keeps the content out of the serialized result.
+   */
+  onWritten?: (fullContent: string) => void;
   /**
    * Skip the post-edit parse check. Off by default; the CLI sets it from
    * `--allow-parse-errors` only for files that already fail to parse.
@@ -129,8 +135,13 @@ export async function replaceHash(
   });
 
   let content: string;
+  let fileEncoding: FileEncoding | undefined;
+  let originalRaw: string | undefined;
   try {
-    content = (await readDecoded(filePath)).text;
+    const decoded = await readDecoded(filePath);
+    content = decoded.text;
+    fileEncoding = decoded.encoding;
+    originalRaw = decoded.raw;
   } catch (e: any) {
     return fail(
       `Failed to read file: ${e.message}`,
@@ -264,7 +275,7 @@ export async function replaceHash(
   return applyReplacement(
     filePath, lines, targetStart, targetEnd, targetLines, targetText,
     newContent, oldHash, dryRun, stale, retries, messageSuffix, relocatedTo, writePath,
-    options.skipParseCheck === true,
+    options.skipParseCheck === true, fileEncoding, originalRaw, options.onWritten,
   );
 }
 
@@ -285,6 +296,9 @@ async function applyReplacement(
   /** Symlink-resolved destination returned by assertWritable. Falls back to filePath on dry runs. */
   writePath?: string,
   skipParseCheck: boolean = false,
+  encoding?: FileEncoding,
+  originalRaw?: string,
+  onWritten?: (fullContent: string) => void,
 ): Promise<ReplaceHashResult> {
   const newContentLines = newContent.split("\n");
   if (newContentLines[newContentLines.length - 1] === "" && !targetText.endsWith("\n")) {
@@ -336,10 +350,14 @@ async function applyReplacement(
 
   if (!dryRun) {
     // `writePath` is already boundary-resolved by the caller. Atomic, and
-    // snapshotted, for the same reasons every other write is (#12).
+    // snapshotted, for the same reasons every other write is (#12). Encode
+    // once from the layout we read at the start: snapshot hashes the bytes that
+    // actually land on disk, and atomicWrite skips a redundant re-encode.
     const target = writePath ?? filePath;
-    recordSnapshot(target, newFullContent);
-    atomicWrite(target, newFullContent);
+    const encoded = encoding ? encodeText(newFullContent, encoding) : newFullContent;
+    recordSnapshot(target, encoded, originalRaw);
+    atomicWrite(target, encoded, { encoded: encoding !== undefined });
+    onWritten?.(newFullContent);
   }
 
   const action = dryRun ? "Dry run: would replace" : "Replaced";
