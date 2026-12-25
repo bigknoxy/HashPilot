@@ -49,6 +49,7 @@ Correctness of the edit engine itself, plus the output contract everything downs
 | [#17](../../issues/17) | B14 — Rollback is best-effort and reports `reverted: true` regardless | 50 | P1 | verified | correctness · ✅ done |
 | [#22](../../issues/22) | B19 — `verify-changes` executes arbitrary target-repo-chosen binaries | 50 | P1 | reported | security · ✅ done |
 | [#24](../../issues/24) | B32 — Verification runs the whole unscoped suite and can revert good work | 50 | P2 | verified | correctness · ✅ done (#84) |
+| [#253](../../issues/253) | B98 — `diff apply` and `intent` plan steps still bypass the advisory lock and CAS | 50 | P1 | verified | correctness · data-loss |
 | [#14](../../issues/14) | B9 — `rename-symbol` has no scope analysis | 49 | P1 | verified | correctness · ✅ done (#88) |
 | [#19](../../issues/19) | B16 — `--json` permanently on; no human output mode | 49 | P1 | verified | cli · ✅ done (#92) |
 | [#15](../../issues/15) | B10 — `intent` reference resolution is regex text matching, skips call sites | 47 | P1 | verified | correctness · ✅ done (#91) |
@@ -59,7 +60,6 @@ Correctness of the edit engine itself, plus the output contract everything downs
 | [#20](../../issues/20) | B17 — Concurrent JSONL writes corrupt telemetry; corruption swallowed | 43 | P1 | reported | correctness · ✅ done |
 | [#160](../../issues/160) | B59 — Revert accounting skipped when snapshot pass fails for all files but a later step still writes | 42 | P1 | reported | correctness |
 | [#250](../../issues/250) | B95 — Snapshot index has no inter-process lock and silently drops malformed lines | 42 | P1 | verified | correctness · concurrency |
-
 ## Sprint 3 — Parity
 
 Catching up to what competitors already ship: MCP distribution, interactivity, published numbers, and the encoding/diff fidelity the marketing claim rests on.
@@ -81,6 +81,7 @@ Catching up to what competitors already ship: MCP distribution, interactivity, p
 | [#27](../../issues/27) | B24 — Interactive mode as a rendering layer over the existing flags | 46 | P2 | verified | cli |
 | [#29](../../issues/29) | B26 — `--yes` and `--dry-run` on destructive operations | 46 | P2 | verified | cli |
 | [#156](../../issues/156) | Published npm `hashpilot@0.1.0` self-reports as `0.2.0-optimized` at runtime | 46 | P2 | reported | correctness |
+| [#254](../../issues/254) | B99 — MCP `parseRangeArg` silently ignores malformed range strings | 46 | P2 | verified | correctness · cli |
 | [#31](../../issues/31) | B28 — Property test: `apply(diff(A,B)) === B` | 45 | P2 | reported | testing |
 | [#141](../../issues/141) | `verify-changes` reports `overall: pass` when zero checks ran | 45 | P2 | reported | correctness |
 | [#237](../../issues/237) | B82 — `loadConfig()` runs three times per edit; duplicate warnings; provenance cache stale | 44 | P2 | verified | correctness · cli · ✅ done |
@@ -108,7 +109,6 @@ Catching up to what competitors already ship: MCP distribution, interactivity, p
 | [#162](../../issues/162) | B61 — Hash-route read failures throw out of `routeEdit` instead of recording a failed result | 29 | P2 | reported | correctness |
 | [#171](../../issues/171) | B70 — Workflows use custom GH_TOKEN secret instead of default scoped GITHUB_TOKEN | 29 | P2 | reported | ops · security |
 | [#165](../../issues/165) | B64 — Lock reclaim trusts bare PID liveness, vulnerable to PID reuse after a crash | 28 | P2 | reported | correctness |
-
 **Sequencing:** B21's operation registry subsumes [#48](../../issues/48) (B46, `cli.ts` duplication) — do not fix the duplication separately. B55 (#96) flips `npmPublish` and ships the package with today's Bun-shim `bin`; it does **not** wait on B34 (#35), which owes a Bun-free runtime. [#81](../../issues/81) (publishing `hashpilot-mcp`) no longer waits on #25 — #25 shipped as the `hashpilot mcp --stdio` subcommand of the main package, not the standalone `hashpilot-mcp` package #81's acceptance criteria describe. The live blocker for #81 is now [#96](../../issues/96) (scoped npm distribution), per the reconciliation comment already posted on #81. #81 also needs its acceptance criteria rewritten to match what actually shipped (a subcommand, not a separate package) before further MCP-distribution work proceeds.
 
 ## Sprint 4 — Differentiation
