@@ -50,11 +50,54 @@ let boundaryDefaults: AssertWritableOptions = {};
 
 export function configureWriteBoundary(options: AssertWritableOptions): void {
   boundaryDefaults = { ...boundaryDefaults, ...options };
+  clearBoundaryCaches();
 }
 
 /** Reset to built-in defaults. For tests. */
 export function resetWriteBoundary(): void {
   boundaryDefaults = {};
+  clearBoundaryCaches();
+}
+
+/**
+ * Caches for the two expensive, static parts of the write boundary:
+ * resolving the ~18 hard-deny paths through symlinks, and walking ancestors
+ * for the project root. Cleared whenever boundary options change.
+ *
+ * The deny cache stores BOTH the raw lexical paths and their resolved forms;
+ * `assertWritable` checks the lexical target against raw deny paths as well as
+ * the symlink-resolved target against resolved deny paths. That keeps the
+ * cache safe when a deny path is created as a symlink after being cached.
+ */
+interface ResolvedDenyTargets {
+  home: string;
+  rawDirs: string[];
+  rawFiles: string[];
+  dirs: string[];
+  files: string[];
+}
+
+let denyTargetsCache: ResolvedDenyTargets | null = null;
+const projectRootCache = new Map<string, string>();
+
+function clearBoundaryCaches(): void {
+  denyTargetsCache = null;
+  projectRootCache.clear();
+}
+
+function resolvedHardDenyTargets(): ResolvedDenyTargets {
+  const home = homedir();
+  if (denyTargetsCache && denyTargetsCache.home === home) return denyTargetsCache;
+  const raw = hardDenyTargets();
+  const cache: ResolvedDenyTargets = {
+    home,
+    rawDirs: raw.dirs,
+    rawFiles: raw.files,
+    dirs: raw.dirs.map((d) => resolveThroughSymlinks(d)),
+    files: raw.files.map((f) => resolveThroughSymlinks(f)),
+  };
+  denyTargetsCache = cache;
+  return cache;
 }
 
 /** macOS and Windows are case-insensitive; comparing case-sensitively there lets `/ETC/passwd` slip past. */
@@ -128,14 +171,26 @@ function resolveThroughSymlinks(target: string): string {
  * falling back to `cwd` itself for non-repo usage.
  */
 export function findProjectRoot(cwd: string = process.cwd()): string {
-  let dir = resolveThroughSymlinks(cwd);
+  // Keyed by the lexical absolute directory so a second lookup for a file in
+  // the same directory skips both symlink resolution and the ancestor walk.
+  const key = resolve(cwd);
+  const cached = projectRootCache.get(key);
+  if (cached !== undefined) return cached;
+
+  const resolvedCwd = resolveThroughSymlinks(cwd);
+  let dir = resolvedCwd;
+  let root = resolvedCwd;
   while (true) {
-    if (existsSync(join(dir, ".git"))) return dir;
+    if (existsSync(join(dir, ".git"))) {
+      root = dir;
+      break;
+    }
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
-  return resolveThroughSymlinks(cwd);
+  projectRootCache.set(key, root);
+  return root;
 }
 
 /**
@@ -159,21 +214,27 @@ export function assertWritable(target: string, options: AssertWritableOptions = 
     throw new PathDeniedError(target, "path contains a null byte");
   }
 
+  const lexical = resolve(target);
   const resolved = resolveThroughSymlinks(target);
 
   // Hard-deny first: unconditional, and not bypassable by any flag or config.
-  const { dirs, files } = hardDenyTargets();
-  for (const rawDir of dirs) {
+  const { rawDirs, rawFiles, dirs, files } = resolvedHardDenyTargets();
+  for (let i = 0; i < dirs.length; i++) {
+    const rawDir = rawDirs[i]!;
     // Resolve the deny target too: on macOS `/etc` is a symlink to
     // `/private/etc`, so comparing against the literal path misses everything.
-    const dir = resolveThroughSymlinks(rawDir);
-    if (isInside(resolved, dir)) {
+    const dir = dirs[i]!;
+    if (isInside(lexical, rawDir) || isInside(resolved, dir)) {
       throw new PathDeniedError(resolved, `${dir} is never writable by HashPilot`);
     }
   }
-  for (const rawFile of files) {
-    const file = resolveThroughSymlinks(rawFile);
-    if (normalizeForCompare(resolved) === normalizeForCompare(file)) {
+  for (let i = 0; i < files.length; i++) {
+    const rawFile = rawFiles[i]!;
+    const file = files[i]!;
+    if (
+      normalizeForCompare(lexical) === normalizeForCompare(rawFile) ||
+      normalizeForCompare(resolved) === normalizeForCompare(file)
+    ) {
       throw new PathDeniedError(resolved, "shell and tool configuration files are never writable by HashPilot");
     }
   }
