@@ -3,6 +3,7 @@ import {
   ErrorCode,
   setCurrentChangeSet,
   listChangeSets,
+  lastSnapshotIndexSkipped,
   lastChangeSetId,
   undoChangeSet,
   provenanceQuery,
@@ -10,6 +11,7 @@ import {
   formatProvenanceHuman,
   finish,
   usageError,
+  addWarning,
   ExitCode,
   exitCodeFor,
 } from "../core/index";
@@ -17,6 +19,19 @@ import { parseIntFlag } from "./shared";
 
 /** Register the `provenance` command group. */
 export function register(program: Command): void {
+  /**
+   * A corrupt snapshot index silently shortens undo history. Report skipped
+   * lines in the envelope and on stderr, mirroring telemetry's warnSkipped.
+   */
+  function warnSnapshotIndexCorrupt(): void {
+    const skipped = lastSnapshotIndexSkipped();
+    if (skipped > 0) {
+      const message = `skipped ${skipped} malformed snapshot index line(s) — undo history may be incomplete`;
+      addWarning({ code: "SNAPSHOT_INDEX_CORRUPT", message, skipped });
+      console.error(`warning: ${message}`);
+    }
+  }
+
   const provCmd = program
     .command("provenance")
     .description("Query edit provenance — who changed what, when, and why");
@@ -96,7 +111,9 @@ export function register(program: Command): void {
     .action((opts) => {
       const limit = parseIntFlag(opts.limit, "--limit", 20);
       if (typeof limit === "object") return usageError(limit.error);
-      finish({ changeSets: listChangeSets(limit) }, ExitCode.OK);
+      const changeSets = listChangeSets(limit);
+      warnSnapshotIndexCorrupt();
+      finish({ changeSets }, ExitCode.OK);
     });
 
   program
@@ -109,6 +126,7 @@ export function register(program: Command): void {
     .action((changeSetId, opts) => {
       const id = opts.last ? lastChangeSetId() : changeSetId;
       if (!id) {
+        if (opts.last) warnSnapshotIndexCorrupt();
         return usageError(
           opts.last
             ? "No changeSets have been recorded yet."
@@ -120,6 +138,7 @@ export function register(program: Command): void {
       // would make `undo --last` toggle between two states forever.
       setCurrentChangeSet(null);
       const result = undoChangeSet(id, { force: Boolean(opts.force), dryRun: Boolean(opts.dryRun) });
+      warnSnapshotIndexCorrupt();
       finish(result, result.success ? ExitCode.OK : ExitCode.PRECONDITION);
     });
 }

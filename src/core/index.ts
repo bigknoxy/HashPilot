@@ -106,6 +106,8 @@ export { loadConfig, policyForce, setActiveConfigPath, setBootstrappedConfig } f
 export type { HashPilotConfig, RoutePolicy, TelemetryConfig, ProvenanceConfig, SnapshotConfig, SearchConfig } from "./config";
 export {
   recordSnapshot,
+  readIndex,
+  lastSnapshotIndexSkipped,
   listChangeSets,
   lastChangeSetId,
   undoChangeSet,

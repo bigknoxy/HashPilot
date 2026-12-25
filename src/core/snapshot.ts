@@ -1,9 +1,9 @@
 import {
   existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync,
-  readdirSync, statSync, unlinkSync, renameSync,
+  readdirSync, statSync, unlinkSync, renameSync, openSync, closeSync, writeSync,
 } from "node:fs";
 import { join } from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 /**
  * Pre-edit snapshots, so an edit can be undone.
@@ -29,6 +29,125 @@ function objectsDir(): string {
 }
 function indexFile(): string {
   return join(root(), "index.jsonl");
+}
+function indexLockFile(): string {
+  return join(root(), "index.lock");
+}
+
+// Snapshot index writes happen from more than one process (the CLI on every
+// invocation, plus parallel agent sessions), so mutations are serialized with
+// an advisory lock file beside the index. These are synchronous APIs; the
+// lock wait uses a sync sleep rather than converting them to async.
+const INDEX_LOCK_TIMEOUT_MS = 500;
+const INDEX_LOCK_RETRY_MS = 20;
+const INDEX_LOCK_STALE_MS = 30_000;
+// A freshly created lockfile can be observed between open("wx") and the payload
+// write. Treat a malformed file as in-flight for this long instead of reclaiming
+// a lock another process is still taking; a crashed empty lock is still
+// reclaimed well before the acquisition timeout.
+const INDEX_LOCK_WRITE_GRACE_MS = 100;
+
+interface IndexLockPayload {
+  pid: number;
+  nonce: string;
+  ts: number;
+}
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e: unknown) {
+    // EPERM means the process exists but belongs to another user. Only ESRCH
+    // proves it is gone.
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+function readIndexLockPayload(lockPath: string): IndexLockPayload | null {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(lockPath, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const p = parsed as Partial<IndexLockPayload>;
+    if (typeof p.pid !== "number" || typeof p.nonce !== "string" || typeof p.ts !== "number") return null;
+    return p as IndexLockPayload;
+  } catch {
+    return null;
+  }
+}
+
+function tryCreateIndexLock(lockPath: string, payload: IndexLockPayload): boolean {
+  let fd: number;
+  try {
+    fd = openSync(lockPath, "wx", 0o600);
+  } catch {
+    return false;
+  }
+  try {
+    writeSync(fd, JSON.stringify(payload));
+  } catch {
+    try { closeSync(fd); } catch { /* ignore */ }
+    try { unlinkSync(lockPath); } catch { /* ignore */ }
+    return false;
+  }
+  try { closeSync(fd); } catch { /* ignore */ }
+  return true;
+}
+
+/**
+ * Acquire the snapshot index lock. Returns a release callback, or null on
+ * timeout. The release only unlinks the file while it still carries this
+ * acquisition's nonce, so a lock reclaimed and re-acquired by another process
+ * is never stolen back.
+ */
+function acquireIndexLock(): (() => void) | null {
+  const lockPath = indexLockFile();
+  try {
+    mkdirSync(root(), { recursive: true, mode: 0o700 });
+  } catch {
+    return null;
+  }
+  const deadline = Date.now() + INDEX_LOCK_TIMEOUT_MS;
+  while (true) {
+    const nonce = randomBytes(12).toString("hex");
+    const payload: IndexLockPayload = { pid: process.pid, nonce, ts: Date.now() };
+    if (tryCreateIndexLock(lockPath, payload)) {
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        const current = readIndexLockPayload(lockPath);
+        if (!current || current.nonce !== nonce) return;
+        try { unlinkSync(lockPath); } catch { /* already gone */ }
+      };
+    }
+
+    const existing = readIndexLockPayload(lockPath);
+    let stale: boolean;
+    if (!existing) {
+      let age: number | null = null;
+      try { age = Date.now() - statSync(lockPath).mtimeMs; } catch { /* vanished */ }
+      stale = age === null || age > INDEX_LOCK_WRITE_GRACE_MS;
+    } else {
+      stale = Date.now() - existing.ts > INDEX_LOCK_STALE_MS || !isPidAlive(existing.pid);
+    }
+    if (stale) {
+      try {
+        unlinkSync(lockPath);
+      } catch (e: unknown) {
+        // ENOENT means it vanished or another process reclaimed it: retry now.
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT") sleepSync(INDEX_LOCK_RETRY_MS);
+      }
+      if (Date.now() >= deadline) return null;
+      continue;
+    }
+    if (Date.now() >= deadline) return null;
+    sleepSync(INDEX_LOCK_RETRY_MS);
+  }
 }
 
 /** One file's pre-image within a changeSet. */
@@ -120,42 +239,72 @@ export function snapshotRoot(): string {
 export function recordSnapshot(file: string, newContent: string, originalBytes?: Buffer): void {
   if (!enabled || !currentChangeSet) return;
   try {
-    ensureDirs();
-    let beforeHash: string | null = null;
-    const original = originalBytes ?? (existsSync(file) ? readFileSync(file) : undefined);
-    if (original !== undefined) {
-      beforeHash = sha256(original);
-      const objectPath = join(objectsDir(), beforeHash);
-      // Content-addressed: identical bytes are stored once, so re-editing the
-      // same file across many changeSets does not multiply storage.
-      if (!existsSync(objectPath)) writeFileSync(objectPath, original, { mode: 0o600 });
-    }
-    const record: SnapshotRecord = {
-      changeSetId: currentChangeSet,
-      timestamp: new Date().toISOString(),
-      file,
-      beforeHash,
-      afterHash: sha256(newContent),
-    };
-    appendFileSync(indexFile(), JSON.stringify(record) + "\n", { mode: 0o600 });
-    if (prunePending) {
-      prunePending = false;
-      pruneSnapshots();
+    const release = acquireIndexLock();
+    if (!release) return;
+    try {
+      ensureDirs();
+      let beforeHash: string | null = null;
+      const original = originalBytes ?? (existsSync(file) ? readFileSync(file) : undefined);
+      if (original !== undefined) {
+        beforeHash = sha256(original);
+        const objectPath = join(objectsDir(), beforeHash);
+        // Content-addressed: identical bytes are stored once, so re-editing the
+        // same file across many changeSets does not multiply storage.
+        if (!existsSync(objectPath)) writeFileSync(objectPath, original, { mode: 0o600 });
+      }
+      const record: SnapshotRecord = {
+        changeSetId: currentChangeSet,
+        timestamp: new Date().toISOString(),
+        file,
+        beforeHash,
+        afterHash: sha256(newContent),
+      };
+      appendFileSync(indexFile(), JSON.stringify(record) + "\n", { mode: 0o600 });
+      if (prunePending) {
+        prunePending = false;
+        // Already under the index lock: prune in place rather than re-acquiring
+        // (the lock is not re-entrant).
+        pruneSnapshotsLocked();
+      }
+    } finally {
+      release();
     }
   } catch {
     // Snapshotting is best-effort by design; see the doc comment.
   }
 }
 
+let lastIndexSkipped = 0;
+/** Malformed snapshot index lines skipped by the most recent readIndex() call. */
+export function lastSnapshotIndexSkipped(): number {
+  return lastIndexSkipped;
+}
+
+function isValidSnapshotRecord(value: unknown): value is SnapshotRecord {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const r = value as Record<string, unknown>;
+  return typeof r.changeSetId === "string" &&
+    typeof r.timestamp === "string" &&
+    typeof r.file === "string" &&
+    (r.beforeHash === null || typeof r.beforeHash === "string") &&
+    typeof r.afterHash === "string";
+}
+
 export function readIndex(): SnapshotRecord[] {
+  lastIndexSkipped = 0;
   if (!existsSync(indexFile())) return [];
-  return readFileSync(indexFile(), "utf8")
-    .split("\n")
-    .filter((l) => l.trim().length > 0)
-    .map((l) => {
-      try { return JSON.parse(l) as SnapshotRecord; } catch { return null; }
-    })
-    .filter((r): r is SnapshotRecord => r !== null);
+  const records: SnapshotRecord[] = [];
+  for (const line of readFileSync(indexFile(), "utf8").split("\n")) {
+    if (line.trim().length === 0) continue;
+    try {
+      const parsed: unknown = JSON.parse(line);
+      if (isValidSnapshotRecord(parsed)) records.push(parsed);
+      else lastIndexSkipped++;
+    } catch {
+      lastIndexSkipped++;
+    }
+  }
+  return records;
 }
 
 /** Newest changeSet first. */
@@ -319,9 +468,21 @@ function atomicWriteSync(target: string, content: Buffer): void {
  * without bound in a long-running agent session.
  */
 export function pruneSnapshots(now: number = Date.now()): { changeSetsRemoved: number; objectsRemoved: number } {
-  // Retention pruning is best-effort housekeeping, and it runs from the CLI
-  // preAction hook before every command. An unreadable/corrupt snapshot index
-  // must not fail an unrelated read-only command (`read-hash`, `doctor`, ...).
+  // Retention pruning is best-effort housekeeping. An unreadable/corrupt
+  // snapshot index must not fail an unrelated read-only command.
+  const noop = { changeSetsRemoved: 0, objectsRemoved: 0 };
+  if (!existsSync(indexFile())) return noop;
+  const release = acquireIndexLock();
+  if (!release) return noop;
+  try {
+    return pruneSnapshotsLocked(now);
+  } finally {
+    release();
+  }
+}
+
+/** Prune while the caller already holds the index lock. */
+function pruneSnapshotsLocked(now: number = Date.now()): { changeSetsRemoved: number; objectsRemoved: number } {
   const noop = { changeSetsRemoved: 0, objectsRemoved: 0 };
   if (!existsSync(indexFile())) return noop;
   try {
@@ -340,8 +501,20 @@ export function pruneSnapshots(now: number = Date.now()): { changeSetsRemoved: n
     if (changeSetsRemoved === 0) return noop;
 
     const kept = records.filter((r) => keep.has(r.changeSetId));
-    writeFileSync(indexFile(), kept.map((r) => JSON.stringify(r)).join("\n") + (kept.length ? "\n" : ""), { mode: 0o600 });
+    const content = kept.map((r) => JSON.stringify(r)).join("\n") + (kept.length ? "\n" : "");
+    // Atomic replace: a crash or partial write must never truncate the whole
+    // undo history. The temp file is a sibling so rename stays on one device.
+    const tmp = join(root(), `.index-tmp-${process.pid}-${randomBytes(6).toString("hex")}`);
+    try {
+      writeFileSync(tmp, content, { mode: 0o600 });
+      renameSync(tmp, indexFile());
+    } catch (e) {
+      try { unlinkSync(tmp); } catch { /* nothing to clean */ }
+      throw e;
+    }
 
+    // Object GC happens under the same lock so a concurrent recordSnapshot
+    // cannot have its newly written object deleted before its record lands.
     const live = new Set(kept.map((r) => r.beforeHash).filter((h): h is string => h !== null));
     let objectsRemoved = 0;
     if (existsSync(objectsDir())) {
