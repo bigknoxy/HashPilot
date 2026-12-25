@@ -125,6 +125,7 @@ export type { ProvenanceInput, ProvenanceEntry, ChangeSetResult } from "./proven
 export { doctor, detectInstallMode } from "./doctor";
 export type { DoctorReport, DoctorCheck, InstallMode } from "./doctor";
 export { escapeRegex } from "./utils";
+export { parseRange } from "./cli-args";
 export {
   assertWritable,
   assertAllWritable,

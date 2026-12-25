@@ -24,6 +24,7 @@ import { findSymbols,
   findSymbolsDetailed, astCapabilities } from "./ast-edit";
 import { routeEdit } from "./router";
 import { verifyChanges } from "./verify";
+import { parseRange } from "./cli-args";
 
 /* ── Types ───────────────────────────────────────────────────────────── */
 
@@ -83,12 +84,25 @@ function strArray(args: Record<string, unknown>, key: string): string[] {
   return [];
 }
 
-/** `"3:9"` → `{start: 3, end: 9}`; `"3"` → `{start: 3, end: 3}`. */
-function parseRangeArg(raw: string | undefined): { start: number; end: number } | undefined {
-  if (!raw) return undefined;
-  const [s, e] = raw.split(":").map(Number);
-  if (!Number.isFinite(s)) return undefined;
-  return { start: s, end: Number.isFinite(e) ? e : s };
+/** Validate the shared MCP `range` argument with the same parser as the CLI. */
+function rangeForArgs(args: Record<string, unknown>):
+  | { ok: true; range?: { start: number; end: number } }
+  | { ok: false; result: Record<string, unknown> } {
+  const raw = str(args, "range");
+  if (raw === undefined) return { ok: true };
+  const parsed = parseRange(raw);
+  if ("error" in parsed) {
+    return {
+      ok: false,
+      result: {
+        success: false,
+        errorCode: "INVALID_ARGUMENT",
+        message: parsed.error,
+        recovery: "Pass range as N or N:M with positive integers.",
+      },
+    };
+  }
+  return { ok: true, range: parsed.range };
 }
 
 /** Provenance parameters every mutating operation accepts. */
@@ -116,8 +130,10 @@ function editHandler(
   method: "ast" | "hash" | "diff" | undefined,
   map: (args: Record<string, unknown>) => Record<string, unknown>
 ) {
-  return async (args: Record<string, unknown>) =>
-    routeEdit({
+  return async (args: Record<string, unknown>) => {
+    const range = rangeForArgs(args);
+    if (!range.ok) return range.result;
+    return routeEdit({
       filePath: str(args, "file")!,
       operation,
       method,
@@ -126,8 +142,10 @@ function editHandler(
       actor: str(args, "actor"),
       taskId: str(args, "taskId"),
       reason: str(args, "reason"),
+      ...(range.range ? { range: range.range } : {}),
       ...map(args),
     } as Parameters<typeof routeEdit>[0]);
+  };
 }
 
 const FILE_PARAM: OperationParam = {
@@ -283,7 +301,6 @@ export const OPERATIONS: Operation[] = [
     handler: editHandler("replace-hash", "hash", (a) => ({
       oldHash: str(a, "oldHash"),
       newContent: str(a, "newContent"),
-      range: parseRangeArg(str(a, "range")),
     })),
   },
   {
@@ -471,15 +488,17 @@ export const OPERATIONS: Operation[] = [
       PREVIEW_PARAM,
     ],
     mutates: true,
-    handler: async (a) =>
-      routeEdit({
+    handler: async (a) => {
+      const range = rangeForArgs(a);
+      if (!range.ok) return range.result;
+      return routeEdit({
         filePath: str(a, "file")!,
         operation: str(a, "operation")!,
         method: str(a, "method"),
         oldHash: str(a, "oldHash"),
         newContent: str(a, "newContent"),
         oldContent: str(a, "oldContent"),
-        range: parseRangeArg(str(a, "range")),
+        ...(range.range ? { range: range.range } : {}),
         oldName: str(a, "oldName"),
         newName: str(a, "newName"),
         symbolName: str(a, "symbol"),
@@ -491,7 +510,8 @@ export const OPERATIONS: Operation[] = [
         actor: str(a, "actor"),
         taskId: str(a, "taskId"),
         reason: str(a, "reason"),
-      } as Parameters<typeof routeEdit>[0]),
+      } as Parameters<typeof routeEdit>[0]);
+    },
   },
   {
     name: "verify_changes",

@@ -1,5 +1,6 @@
 import type { Command } from "commander";
 import {
+  parseRange,
   acquireLock,
   LOCK_TIMEOUT_MS,
   LockAcquireError,
@@ -9,25 +10,7 @@ import {
   safeWrite,
 } from "../core/index";
 
-/**
- * Parse `--range`. Accepts `N` (meaning `N:N`) or `N:M`, both 1-indexed and
- * inclusive. Returns an error string rather than throwing so the caller can
- * emit it through `usageError`.
- *
- * The old implementation was `opts.range.split(":").map(Number)`, which turned
- * `--range 5` into `{start: 5, end: NaN}` and silently duplicated the file.
- */
-export function parseRange(raw: string): { range: { start: number; end: number } } | { error: string } {
-  const match = /^(\d+)(?::(\d+))?$/.exec(raw.trim());
-  if (!match) {
-    return { error: `Invalid --range "${raw}": expected N or N:M with positive integers.` };
-  }
-  const start = Number(match[1]);
-  const end = match[2] === undefined ? start : Number(match[2]);
-  if (start < 1) return { error: `Invalid --range "${raw}": line numbers are 1-indexed.` };
-  if (start > end) return { error: `Invalid --range "${raw}": start is after end.` };
-  return { range: { start, end } };
-}
+export { parseRange };
 
 /** Parse a numeric flag, rejecting the NaN that bare `parseInt` yields on garbage. */
 export function parseIntFlag(raw: string | undefined, name: string, fallback: number): number | { error: string } {
