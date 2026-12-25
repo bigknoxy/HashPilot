@@ -4,8 +4,9 @@ import {
   finish,
   exitCodeFor,
   getOutputFormat,
+  usageError,
 } from "../core/index";
-import { withProvenance } from "./shared";
+import { withProvenance, parseIntFlag } from "./shared";
 
 /** Register the `intent` command group. */
 export function register(program: Command): void {
@@ -24,6 +25,8 @@ export function register(program: Command): void {
     .option("--context <text>", "Agent prompt/context (or @file)")
 
     .action(async (intent: string, opts) => {
+      const timeout = parseIntFlag(opts.timeout, "--timeout", 30000);
+      if (typeof timeout === "object") return usageError(timeout.error);
       try {
         let context = opts.context;
         if (context && context.startsWith("@")) {
@@ -36,7 +39,7 @@ export function register(program: Command): void {
           yes: Boolean(opts.yes),
           verify: opts.verify,
           revertOnFailure: opts.revert,
-          timeout: parseInt(opts.timeout),
+          timeout,
           actor: opts.actor,
           taskId: opts.taskId,
           reason: opts.reason,

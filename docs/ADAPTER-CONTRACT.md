@@ -305,6 +305,12 @@ fails with `STALE_ANCHOR` — re-read the file and retry with the fresh hash.
 Recovery can be disabled with `--no-recovery` (or `recovery: "off"` in the API),
 which turns any mismatch into an immediate `STALE_ANCHOR`.
 
+**Locking and CAS.** A non-dry-run `replace-hash` takes the same per-file
+advisory lock as `route-edit`/`batch`. If another writer holds the lock past
+`LOCK_TIMEOUT_MS`, it returns `errorCode: "LOCK_TIMEOUT"` (exit 3, retryable)
+and does not touch the file; this is lock contention, not a stale anchor.
+`--dry-run` never takes the lock.
+
 **Which hash is `newHash`.** On success it is the hash of the **content that was
 written** — the range, not the file — so `{newHash, newRange}` chains straight
 into the next call's `{oldHash, range}` with no intervening read. It used to be
@@ -454,6 +460,14 @@ Rename all references to a symbol.
 ```
 hashpilot ast rename-symbol <file> <old-name> <new-name> [--dry-run] [--include-source] [--actor <name>] [--task-id <id>] [--reason <text>]
 ```
+
+Non-dry-run mutating `ast` commands (`rename-symbol`, `replace-body`,
+`add-import`, `remove-import`, `insert-before`, `insert-after`) take the same
+per-file advisory lock as `route-edit` and re-read/compare the file hash (CAS)
+immediately before writing. Lock contention returns `LOCK_TIMEOUT` (exit 3); a
+CAS mismatch returns `STALE_ANCHOR` (exit 3) and leaves the external writer's
+bytes intact. Read-only `ast find-symbols`/`ast capabilities` and `--dry-run`
+never take the lock.
 
 **Output:**
 ```json
@@ -1204,7 +1218,7 @@ All commands return JSON with:
 
 **Error codes:** `PARSE_ERROR`, `SYMBOL_NOT_FOUND`, `STALE_ANCHOR`,
 `AMBIGUOUS_ANCHOR`, `AMBIGUOUS_SYMBOL`, `HASH_MISMATCH`, `INVALID_ARGUMENT`,
-`PATH_DENIED`,
+`PATH_DENIED`, `LOCK_TIMEOUT`,
 `UNSUPPORTED_OPERATION`, `FILE_NOT_FOUND`, `READ_FAILED`, `WRITE_FAILED`,
 `VERIFY_FAILED`, `VERIFY_TIMEOUT`, `MODULE_SYSTEM_MISMATCH`.
 
@@ -1251,7 +1265,7 @@ Branch on the exit code, not on stderr text.
 | `0` | Success | Continue |
 | `1` | Usage error — bad arguments, denied path, unsupported operation | Fix the invocation; do not retry as-is |
 | `2` | Edit failed — the operation ran but could not be applied | Try another route or report |
-| `3` | Stale anchor / precondition failed | **Retryable:** re-read the file and reissue with the fresh hash |
+| `3` | Stale anchor / precondition failed (including `LOCK_TIMEOUT`) | **Retryable:** re-read the file and reissue with the fresh hash, or wait for the held lock and retry |
 | `4` | Verification failed, timed out, **or never ran** (`overall: "skipped"`, `errorCode: VERIFY_NO_CHECKS` — request a check or pass `--auto-detect`) — the edit applied but the suite did not pass, or hit its `--timeout` (`overall:`"timeout"`, `errorCode:`VERIFY_TIMEOUT`) | Inspect the verify output. A *timeout* is not a failure: do not retry it and it never reverts the edit. A real failure *may* have been reverted |
 | `5` | I/O error — file not found, unreadable, or write failed. Also an **incomplete rollback** (`errorCode: ROLLBACK_INCOMPLETE`) | Check the path and permissions. On `ROLLBACK_INCOMPLETE`, **stop and inspect** — read `unrevertedFiles` and restore them before retrying anything |
 | `70` | Internal error | Report a bug |

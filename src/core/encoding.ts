@@ -145,8 +145,11 @@ export function encodeText(text: string, encoding: FileEncoding): string {
  */
 export async function readDecoded(
   filePath: string
-): Promise<{ text: string; encoding: FileEncoding; raw: string }> {
+): Promise<{ text: string; encoding: FileEncoding; rawBytes: Buffer }> {
   const bytes = await Bun.file(filePath).bytes();
   const raw = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
-  return { ...decodeText(raw), raw };
+  // Keep the exact pre-edit bytes for snapshots: decoding a non-UTF-8 file
+  // replaces invalid bytes with U+FFFD, and undoing from that lossy string
+  // would silently rewrite the original bytes.
+  return { ...decodeText(raw), rawBytes: Buffer.from(bytes) };
 }

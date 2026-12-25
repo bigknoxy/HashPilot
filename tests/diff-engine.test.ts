@@ -149,6 +149,20 @@ describe("large-file diff performance", () => {
     expect(applied.success).toBe(true);
     expect(applied.newSource).toBe(newSrc);
   });
+
+  test("the oversized-middle cap is observable: a shared sentinel is replaced, not kept as context", () => {
+    const oldLines = ["sentinel", ...Array.from({ length: 1999 }, (_, i) => `old ${i}`)];
+    const newLines = ["new first", "sentinel", ...Array.from({ length: 2000 }, (_, i) => `new ${i}`)];
+    const oldSrc = oldLines.join("\n");
+    const newSrc = newLines.join("\n");
+    expect(oldLines.length * newLines.length).toBeGreaterThan(4_000_000);
+    const diff = generateUnifiedDiff(oldSrc, newSrc, "huge.txt");
+    expect(diff).toContain("-sentinel");
+    expect(diff).toContain("+sentinel");
+    const applied = applyPatchToSource(oldSrc, diff, { fuzzyMatch: 0 });
+    expect(applied.success).toBe(true);
+    expect(applied.newSource).toBe(newSrc);
+  });
 });
 
 describe("parsePatch", () => {

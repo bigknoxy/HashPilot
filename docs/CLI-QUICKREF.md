@@ -159,7 +159,7 @@ is no size ceiling and no reason to force `--method hash` on a big file.
 
 tree-sitter is a native module. Without `node_modules/`, the AST test files abort with
 `Cannot find package 'tree-sitter'` while the rest of the suite passes — the failure
-looks unrelated to AST. Green baseline is `bun test` fully passing (515 pass / 0 fail).
+looks unrelated to AST. Green baseline is `bun test` fully passing (1078 pass / 0 fail at the 4.9.0 hardening pass).
 
 ---
 

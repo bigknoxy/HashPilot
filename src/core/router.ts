@@ -406,7 +406,11 @@ export async function routeEdit(params: {
 
   let errorCode: ErrorCode | undefined;
   if (!result.success) {
-    if (result.stale) {
+    // Prefer the result's explicit code: a LOCK_TIMEOUT is retryable (`stale`
+    // is tagged true for retry loops) but must not be recorded as STALE_ANCHOR.
+    if (result.errorCode) {
+      errorCode = result.errorCode;
+    } else if (result.stale) {
       errorCode = ErrorCode.STALE_ANCHOR;
     } else if (result.message?.includes("not found") || result.message?.includes("ENOENT")) {
       errorCode = ErrorCode.FILE_NOT_FOUND;

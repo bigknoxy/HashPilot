@@ -28,11 +28,13 @@ export function register(program: Command): void {
     .option("--raw", "Print the diff text alone, without the JSON envelope")
     .action(async (file: string, oldContent: string, newContent: string, opts) => {
       const start = Date.now();
+      const context = parseIntFlag(opts.context, "--context", 3);
+      if (typeof context === "object") return usageError(context.error, { path: file });
       let oldSrc = oldContent;
       let newSrc = newContent;
       if (oldContent.startsWith("@")) oldSrc = await Bun.file(oldContent.slice(1)).text();
       if (newContent.startsWith("@")) newSrc = await Bun.file(newContent.slice(1)).text();
-      const diff = generateUnifiedDiff(oldSrc, newSrc, file, parseInt(opts.context));
+      const diff = generateUnifiedDiff(oldSrc, newSrc, file, context);
       recordEvent({
         operation: "diff-generate",
         route: "diff",

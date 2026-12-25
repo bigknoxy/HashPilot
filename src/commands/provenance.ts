@@ -31,9 +31,21 @@ export function register(program: Command): void {
     .option("--fuzzy", "Include edits without diff data in line-filtered queries")
     .option("--limit <n>", "Max entries to show")
     .action((file, line, opts) => {
-      const lineNum = line ? parseInt(line) : undefined;
+      let lineNum: number | undefined;
+      if (line !== undefined) {
+        const parsedLine = parseIntFlag(line, "[line]", 1);
+        if (typeof parsedLine === "object") return usageError(parsedLine.error, { path: file });
+        if (parsedLine < 1) return usageError("Invalid line: expected a positive integer.", { path: file });
+        lineNum = parsedLine;
+      }
+      let limit: number | undefined;
+      if (opts.limit !== undefined) {
+        const parsedLimit = parseIntFlag(opts.limit, "--limit", 20);
+        if (typeof parsedLimit === "object") return usageError(parsedLimit.error, { path: file });
+        limit = parsedLimit;
+      }
       let results = provenanceQuery(file, lineNum, !!opts.fuzzy);
-      if (opts.limit) results = results.slice(0, parseInt(opts.limit));
+      if (limit !== undefined) results = results.slice(0, limit);
       if (opts.human) {
         console.log(formatProvenanceHuman(results));
         return;

@@ -126,7 +126,7 @@ export async function guardedDirectEdit<T extends {
   operation: string,
   dryRun: boolean,
   compute: (source: string) => T,
-): Promise<{ result: T; source: string }> {
+): Promise<{ result: T; source: string | undefined }> {
   return withEditLock(
     file,
     dryRun,
@@ -144,7 +144,7 @@ export async function guardedDirectEdit<T extends {
             message: `Failed to read file: ${e.message}`,
             errorCode: ErrorCode.FILE_NOT_FOUND,
           } as unknown as T,
-          source: "",
+          source: undefined,
         };
       }
       const casHash = computeHash(source);
@@ -197,7 +197,7 @@ export async function guardedDirectEdit<T extends {
         errorCode: ErrorCode.LOCK_TIMEOUT,
         recovery,
       } as unknown as T,
-      source: "",
+      source: undefined,
     }),
   );
 }

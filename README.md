@@ -768,7 +768,7 @@ Active development. Core editing engine, AST operations, telemetry, and all thre
 
 **Agent quick reference:** [docs/CLI-QUICKREF.md](docs/CLI-QUICKREF.md) is the one page an agent should read before invoking the CLI — every command, flag, output shape, exit code, and the gotchas that otherwise cost a guess-and-retry loop. Its command reference is generated from the CLI's own `--help`, and `bun run lint:docs` (run in CI and by `bun test`) fails if the doc drifts from the binary or if `ROADMAP.md` grows a duplicate or out-of-order row.
 
-v1.3.1 — [Release notes](https://github.com/bigknoxy/HashPilot/releases)
+Latest release — [Release notes](https://github.com/bigknoxy/HashPilot/releases)
 
 <!-- agent-skills:doc-keeper:start -->
 ## Reference (auto-tracked by doc-keeper)

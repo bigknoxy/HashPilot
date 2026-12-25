@@ -117,7 +117,7 @@ export function snapshotRoot(): string {
  * that never opts in pays nothing. Failures here never propagate: losing a
  * snapshot must not turn a good edit into a failed one.
  */
-export function recordSnapshot(file: string, newContent: string, originalBytes?: Buffer | string): void {
+export function recordSnapshot(file: string, newContent: string, originalBytes?: Buffer): void {
   if (!enabled || !currentChangeSet) return;
   try {
     ensureDirs();

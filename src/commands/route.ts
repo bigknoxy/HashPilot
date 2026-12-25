@@ -4,7 +4,9 @@ import {
   chooseRoute,
   loadConfig,
   finish,
+  usageError,
 } from "../core/index";
+import { parsePolicyFlag } from "./shared";
 
 /** Register the `route` command group. */
 export function register(program: Command): void {
@@ -17,7 +19,9 @@ export function register(program: Command): void {
     .option("--no-default-config", "Ignore config file policies")
     .action((file: string, operation: string, opts) => {
       const lang = detectLanguage(file);
-      let policy = opts.policy ? JSON.parse(opts.policy) : undefined;
+      const parsedPolicy = parsePolicyFlag(opts.policy);
+      if ("error" in parsedPolicy) return usageError(parsedPolicy.error, { path: file });
+      let policy = parsedPolicy.policy;
       if (!policy && opts.defaultConfig) {
         policy = loadConfig().routePolicy;
       }

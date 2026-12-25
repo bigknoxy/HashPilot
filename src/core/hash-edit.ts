@@ -4,7 +4,7 @@ import { addWarning } from "./envelope";
 import { assertWritable, atomicWrite, PathDeniedError, type AssertWritableOptions } from "./paths";
 import { recordSnapshot } from "./snapshot";
 import { firstParseError } from "./ast-edit";
-import { readDecoded, encodeText, type FileEncoding } from "./encoding";
+import { readDecoded, decodeText, encodeText, type FileEncoding } from "./encoding";
 import {
   computeLineMetrics,
   describeLineMetrics,
@@ -136,12 +136,12 @@ export async function replaceHash(
 
   let content: string;
   let fileEncoding: FileEncoding | undefined;
-  let originalRaw: string | undefined;
+  let originalRawBytes: Buffer | undefined;
   try {
     const decoded = await readDecoded(filePath);
     content = decoded.text;
     fileEncoding = decoded.encoding;
-    originalRaw = decoded.raw;
+    originalRawBytes = decoded.rawBytes;
   } catch (e: any) {
     return fail(
       `Failed to read file: ${e.message}`,
@@ -275,7 +275,7 @@ export async function replaceHash(
   return applyReplacement(
     filePath, lines, targetStart, targetEnd, targetLines, targetText,
     newContent, oldHash, dryRun, stale, retries, messageSuffix, relocatedTo, writePath,
-    options.skipParseCheck === true, fileEncoding, originalRaw, options.onWritten,
+    options.skipParseCheck === true, fileEncoding, originalRawBytes, options.onWritten,
   );
 }
 
@@ -297,10 +297,14 @@ async function applyReplacement(
   writePath?: string,
   skipParseCheck: boolean = false,
   encoding?: FileEncoding,
-  originalRaw?: string,
+  originalRawBytes?: Buffer,
   onWritten?: (fullContent: string) => void,
 ): Promise<ReplaceHashResult> {
-  const newContentLines = newContent.split("\n");
+  // Normalize caller content first. `newContent` may come from `@file` (CRLF
+  // checkout) or contain a BOM; encoding it directly with the target layout
+  // would inject \r\r\n into CRLF files and CRLF into LF files.
+  const normalizedNewContent = decodeText(newContent).text;
+  const newContentLines = normalizedNewContent.split("\n");
   if (newContentLines[newContentLines.length - 1] === "" && !targetText.endsWith("\n")) {
     newContentLines.pop();
   }
@@ -311,7 +315,12 @@ async function applyReplacement(
     ...lines.slice(targetEnd),
   ];
   const newFullContent = newLines.join("\n");
-  const newFullHash = computeHash(newFullContent);
+  // What will actually be on disk after the original file's layout is
+  // restored (e.g. a trailing newline the caller omitted). Used for fileHash
+  // and provenance afterHash so both endpoints hash the normalized file.
+  const encodedForTarget = encoding ? encodeText(newFullContent, encoding) : newFullContent;
+  const writtenNormalized = decodeText(encodedForTarget).text;
+  const newFullHash = computeHash(writtenNormalized);
   // What actually landed in the file, hashed the same way `oldHash` was, so it
   // round-trips into the next call (#101).
   const newRangeText = newContentLines.join("\n");
@@ -354,10 +363,9 @@ async function applyReplacement(
     // once from the layout we read at the start: snapshot hashes the bytes that
     // actually land on disk, and atomicWrite skips a redundant re-encode.
     const target = writePath ?? filePath;
-    const encoded = encoding ? encodeText(newFullContent, encoding) : newFullContent;
-    recordSnapshot(target, encoded, originalRaw);
-    atomicWrite(target, encoded, { encoded: encoding !== undefined });
-    onWritten?.(newFullContent);
+    recordSnapshot(target, encodedForTarget, originalRawBytes);
+    atomicWrite(target, encodedForTarget, { encoded: encoding !== undefined });
+    onWritten?.(writtenNormalized);
   }
 
   const action = dryRun ? "Dry run: would replace" : "Replaced";

@@ -7,6 +7,9 @@ import { acquireLock } from "../src/core/locking";
 import { computeHash } from "../src/core/read";
 import { routeEdit } from "../src/core/router";
 import { configureWriteBoundary, resetWriteBoundary } from "../src/core/paths";
+import { guardedDirectEdit } from "../src/commands/shared";
+import { readEvents, clearEvents } from "../src/core/telemetry";
+import { resetSnapshots, setCurrentChangeSet } from "../src/core/snapshot";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "src", "cli.ts");
@@ -172,6 +175,149 @@ describe("process-level optimizations and direct-command safety", () => {
     expect(JSON.parse(res.stdout).ok).toBe(true);
   });
 
+  test("malformed --policy is a usage error on route-edit and route", () => {
+    for (const args of [
+      ["route-edit", "sample.ts", "rename-symbol", "--old-name", "a", "--new-name", "b", "--policy", "{"],
+      ["route", "sample.ts", "rename-symbol", "--policy", "{"],
+    ]) {
+      const res = run(args);
+      expect(res.code).toBe(1);
+      expect(JSON.parse(res.stdout).error.code).toBe("INVALID_ARGUMENT");
+    }
+  });
+
+  test("direct ast CAS refuses to overwrite a concurrent writer", async () => {
+    const file = join(work, "sample.ts");
+    configureWriteBoundary({ allowedRoots: [work] });
+    try {
+      const { result } = await guardedDirectEdit(file, "rename-symbol", false, () => {
+        writeFileSync(file, "const concurrent = 9;\n");
+        return {
+          success: true,
+          path: file,
+          operation: "rename-symbol",
+          changes: 1,
+          message: "would rename",
+          newSource: "const ours = 1;\n",
+        };
+      });
+      expect(result.success).toBe(false);
+      expect(result.errorCode).toBe("STALE_ANCHOR");
+      expect(readFileSync(file, "utf8")).toBe("const concurrent = 9;\n");
+    } finally {
+      resetWriteBoundary();
+    }
+  });
+
+  test("lazy snapshot prune still enforces retention through the CLI", () => {
+    writeFileSync(join(work, ".hashpilot.json"), JSON.stringify({ snapshots: { maxChangeSets: 1 } }));
+    const first = run(["route-edit", "sample.ts", "rename-symbol", "--old-name", "a", "--new-name", "x"]);
+    expect(first.code).toBe(0);
+    const second = run(["route-edit", "sample.ts", "rename-symbol", "--old-name", "x", "--new-name", "y"]);
+    expect(second.code).toBe(0);
+    const index = readFileSync(join(home, ".agentic-tools", "snapshots", "index.jsonl"), "utf8");
+    const ids = new Set(
+      index.split("\n").filter(Boolean).map((l) => JSON.parse(l).changeSetId)
+    );
+    expect(ids.size).toBe(1);
+  });
+
+  test("MCP server reloads project config between tool calls", async () => {
+    writeFileSync(join(work, ".hashpilot.json"), JSON.stringify({ routePolicy: { operationOverrides: { "rename-symbol": "diff" } } }));
+    const proc = Bun.spawn(["bun", "run", CLI, "mcp", "--stdio"], {
+      cwd: work,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, HOME: home, HASHPILOT_TELEMETRY: "0" },
+    });
+    const reader = proc.stdout.getReader();
+    let buf = "";
+    const decoder = new TextDecoder();
+    async function nextResponse(): Promise<any> {
+      while (!buf.includes("\n")) {
+        const { value, done } = await reader.read();
+        if (done) throw new Error("MCP server closed stdout");
+        buf += decoder.decode(value, { stream: true });
+      }
+      const idx = buf.indexOf("\n");
+      const line = buf.slice(0, idx);
+      buf = buf.slice(idx + 1);
+      return JSON.parse(line);
+    }
+    const req = (id: number) => JSON.stringify({
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: {
+        name: "route_edit",
+        arguments: {
+          file: "sample.ts",
+          operation: "rename-symbol",
+          oldName: "a",
+          newName: "b",
+          oldContent: "const a = 1;",
+          newContent: "const b = 1;",
+          dryRun: true,
+        },
+      },
+    });
+    try {
+      proc.stdin.write(req(1) + "\n");
+      const first = await nextResponse();
+      expect(first.result.structuredContent.data.route).toBe("diff");
+      writeFileSync(join(work, ".hashpilot.json"), JSON.stringify({ routePolicy: { operationOverrides: { "rename-symbol": "ast" } } }));
+      proc.stdin.write(req(2) + "\n");
+      const second = await nextResponse();
+      expect(second.result.structuredContent.data.route).toBe("ast");
+      proc.stdin.end();
+      await proc.exited;
+    } finally {
+      try { proc.kill(); } catch {}
+      reader.releaseLock();
+    }
+  });
+
+  test("hash-route provenance afterHash matches the written normalized file", async () => {
+    const file = join(work, "sample.ts");
+    const priorHome = process.env.HOME;
+    process.env.HOME = home;
+    configureWriteBoundary({ allowedRoots: [work] });
+    resetSnapshots();
+    setCurrentChangeSet(null);
+    try {
+      clearEvents();
+      const hash = computeHash("const a = 1;\nconst b = 2;\n");
+      const success = await routeEdit({
+        filePath: file,
+        operation: "replace-hash",
+        oldHash: hash,
+        newContent: "const A = 1;\nconst b = 2;",
+      });
+      expect(success.result.success).toBe(true);
+      const events = readEvents(100).filter((e) => e.operation === "replace-hash");
+      expect(events.length).toBe(1);
+      expect(events[0]!.afterHash).toBe(computeHash("const A = 1;\nconst b = 2;\n"));
+
+      const at = readFileSync(file, "utf8");
+      expect(at).toBe("const A = 1;\nconst b = 2;\n");
+      const dry = await routeEdit({
+        filePath: file,
+        operation: "replace-hash",
+        oldHash: computeHash(at),
+        newContent: at,
+        dryRun: true,
+      });
+      expect(dry.result.success).toBe(true);
+      const afterDry = readEvents(100).filter((e) => e.operation === "replace-hash");
+      expect(afterDry[afterDry.length - 1]!.afterHash).toBeUndefined();
+    } finally {
+      if (priorHome === undefined) delete process.env.HOME; else process.env.HOME = priorHome;
+      resetWriteBoundary();
+      resetSnapshots();
+    }
+  });
+
   test("invalid enum/numeric flags fail as usage errors", () => {
     const search = run(["search", "--engine", "bogus", "query"]);
     expect(search.code).toBe(1);
@@ -184,5 +330,17 @@ describe("process-level optimizations and direct-command safety", () => {
     const verify = run(["verify-changes", "--timeout", "abc", "sample.ts"]);
     expect(verify.code).toBe(1);
     expect(JSON.parse(verify.stdout).error.code).toBe("INVALID_ARGUMENT");
+
+    const intent = run(["intent", '{"operation":"rename-exported-symbol","symbol":"x","newName":"y"}', "--timeout", "abc"]);
+    expect(intent.code).toBe(1);
+    expect(JSON.parse(intent.stdout).error.code).toBe("INVALID_ARGUMENT");
+
+    const diff = run(["diff", "generate", "f", "a", "b", "--context", "abc"]);
+    expect(diff.code).toBe(1);
+    expect(JSON.parse(diff.stdout).error.code).toBe("INVALID_ARGUMENT");
+
+    const prov = run(["provenance", "query", "sample.ts", "--limit", "abc"]);
+    expect(prov.code).toBe(1);
+    expect(JSON.parse(prov.stdout).error.code).toBe("INVALID_ARGUMENT");
   });
 });

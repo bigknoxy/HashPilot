@@ -71,7 +71,7 @@ export function register(program: Command): void {
       language: detectLanguage(file) || undefined,
       success: result.success, elapsed_ms: Date.now() - start,
       errorCode: result.success ? undefined : ((result.errorCode as ErrorCode | undefined) ?? ErrorCode.UNKNOWN),
-      source: source || undefined, newSource: result.newSource, filePath: file,
+      source, newSource: result.newSource, filePath: file,
       actor: opts.actor, taskId: opts.taskId, reason: opts.reason,
     });
     // A dry run previews the change; it does not hand back the whole file (#98).

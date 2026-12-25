@@ -454,7 +454,8 @@ sequenceDiagram
 - An undo is not itself snapshotted, so `undo --last` cannot ping-pong.
 - Retention: 200 changeSets / 7 days by default, enforced lazily on the next
   recorded snapshot (schedule via the CLI preAction, prune when a snapshot is
-  written) so read-only commands never parse `index.jsonl`; configurable under
+  written) so read-only commands that never query snapshots (`read-hash`,
+  `doctor`, ...) never parse `index.jsonl` (`changesets` still reads it); configurable under
   `snapshots` in `.hashpilot.json`. The prune path parses `index.jsonl` once (it
   used to call `readIndex()` and then `listChangeSets()`, which read the whole
   index a second time) and swallows unreadable-index errors as best effort.
@@ -678,8 +679,8 @@ sequenceDiagram
 
 ### 3. LCS for Diff (not Myers, not Patience)
 - **Why:** LCS is simple, well-understood, and sufficient for search-and-replace with fuzzy matching. Myers and Patience are better for human diffs but overkill for machine-driven replacements.
-- **Cost:** O(n²) on old+new content size. Long files with many changes hit quadratic behaviour.
-- **Mitigation:** Content lengths are bounded by file size; typical edits are small (1-50 lines).
+- **Cost:** The dense LCS table is bounded at 4M cells (16 MB with `Uint32Array`); above that, the differing middle is emitted as a non-minimal remove-all/add-all hunk.
+- **Mitigation:** Common prefix/suffix trimming makes typical small edits linear in the surrounding file, and the fallback keeps a pathological whole-file rewrite from allocating an unbounded matrix while still producing a valid patch.
 
 ### 4. 3-Tier Routing (not just one strategy)
 - **Why:** No single strategy works for all files and all edits. AST requires a supported language. Hash requires knowing the old content. Diff is the catch-all.

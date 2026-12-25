@@ -12,6 +12,7 @@ import {
 } from "../src/core/snapshot";
 import { replaceHash } from "../src/core/hash-edit";
 import { computeHash } from "../src/core/read";
+import { readDecoded } from "../src/core/encoding";
 
 /**
  * #12 — atomic writes and undo. Before this, every write truncated the target
@@ -255,6 +256,33 @@ describe("undo", () => {
     const undo = undoChangeSet("cs-hash-bom");
     expect(undo.success).toBe(true);
     expect(readFileSync(file, "utf8")).toBe(original);
+  });
+
+  test("replace-hash normalizes CRLF/BOM replacement content to the target layout", async () => {
+    for (const [name, original, expected] of [
+      ["lf", "alpha\nbeta\ngamma\n", "alpha\nBETA1\nBETA2\ngamma\n"],
+      ["crlf", "alpha\r\nbeta\r\ngamma\r\n", "alpha\r\nBETA1\r\nBETA2\r\ngamma\r\n"],
+    ] as const) {
+      const file = join(dir, `norm-${name}.txt`);
+      writeFileSync(file, original);
+      const result = await replaceHash(file, computeHash("beta"), "BETA1\r\nBETA2", { range: { start: 2, end: 2 } });
+      expect(result.success).toBe(true);
+      expect(readFileSync(file, "utf8")).toBe(expected);
+    }
+  });
+
+  test("replace-hash snapshots the exact raw bytes of a non-UTF-8 file", async () => {
+    const file = join(dir, "latin1.ts");
+    const original = Buffer.from("// caf\xe9\nconst a = 1;\n", "binary");
+    writeFileSync(file, original);
+    const decoded = await readDecoded(file);
+    setCurrentChangeSet("cs-hash-latin1");
+    const result = await replaceHash(file, computeHash(decoded.text), "// cafe\nconst a = 2;\n");
+    expect(result.success).toBe(true);
+    setCurrentChangeSet(null);
+    const undo = undoChangeSet("cs-hash-latin1");
+    expect(undo.success).toBe(true);
+    expect(Buffer.compare(readFileSync(file), original)).toBe(0);
   });
 });
 

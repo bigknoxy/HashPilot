@@ -6,9 +6,9 @@ import {
   buildProvenanceFields,
   finish,
   usageError,
+  ErrorCode,
 } from "../core/index";
 import { parseRange, withProvenance, withEditLock } from "./shared";
-import { ErrorCode } from "../core/index";
 
 /** Register the `hash` command group. */
 export function register(program: Command): void {
@@ -31,7 +31,7 @@ export function register(program: Command): void {
         content = await Bun.file(newContent.slice(1)).text();
       }
       let range: { start: number; end: number } | undefined;
-      if (opts.range) {
+      if (opts.range !== undefined) {
         const parsed = parseRange(opts.range);
         if ("error" in parsed) return usageError(parsed.error, { path: file });
         range = parsed.range;
@@ -65,13 +65,19 @@ export function register(program: Command): void {
         reason: opts.reason,
         filePath: file,
       });
+      // A lock timeout is a retryable conflict, but it is NOT a stale anchor:
+      // deriving `fallback_reason` from `stale` alone made lock contention
+      // inflate the stale-anchor health metric.
+      const isStaleAnchor =
+        result.errorCode === ErrorCode.STALE_ANCHOR || (result.stale && (result.retries ?? 0) > 0);
       recordEvent({
         operation: "replace-hash",
         route: "hash",
         file,
         language: detectLanguage(file) || undefined,
         success: result.success,
-        fallback_reason: result.stale ? "stale-anchor" : undefined,
+        errorCode: result.success ? undefined : result.errorCode,
+        fallback_reason: isStaleAnchor ? "stale-anchor" : undefined,
         retries: result.retries ?? 0,
         elapsed_ms: Date.now() - start,
         ...provFields,
