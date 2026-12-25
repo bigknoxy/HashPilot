@@ -1,5 +1,9 @@
+import { existsSync } from "node:fs";
 import { safeWrite } from "./paths";
 import { readDecoded } from "./encoding";
+import { computeHash } from "./read";
+import { acquireLock, LOCK_TIMEOUT_MS } from "./locking";
+import { ErrorCode } from "./telemetry";
 export interface Hunk {
   oldStart: number;
   oldLines: number;
@@ -31,6 +35,12 @@ export interface PatchResult {
   message: string;
   newSource?: string;
   diff?: string;
+  /** Machine-readable failure cause. Absent on success. */
+  errorCode?: string;
+  /** True for retryable conflicts (stale anchor / lock timeout). */
+  stale?: boolean;
+  /** What the caller should do next on failure. */
+  recovery?: string;
   /** One entry per applied hunk, in patch order. */
   placements?: HunkPlacement[];
   /** Placements whose `offset` is non-zero — the ones worth looking at. */
@@ -368,25 +378,75 @@ export async function applyPatch(
   options?: { dryRun?: boolean; fuzzyMatch?: number }
 ): Promise<PatchResult> {
   const dryRun = options?.dryRun ?? false;
+  let hunksInPatch = 0;
+  try { hunksInPatch = parsePatch(patchText).hunks.length; } catch { /* parse happens below too */ }
 
-  let source: string;
-  try {
-    source = (await readDecoded(filePath)).text;
-  } catch {
-    return { success: false, hunksApplied: 0, hunksFailed: parsePatch(patchText).hunks.length, message: `Cannot read file: ${filePath}` };
-  }
-
-  const result = applyPatchToSource(source, patchText, options);
-
-  if (result.success && result.newSource && !dryRun) {
+  // Non-dry-run patch application takes the same advisory lock and CAS check
+  // as every other write route. Without them a concurrent edit could land
+  // between the read and safeWrite and be silently overwritten (B98).
+  let release: (() => void) | undefined;
+  if (!dryRun && existsSync(filePath)) {
     try {
-      await safeWrite(filePath, result.newSource);
-    } catch {
-      return { success: false, hunksApplied: result.hunksApplied, hunksFailed: result.hunksFailed, message: `Cannot write file: ${filePath}` };
+      release = await acquireLock(filePath, { timeoutMs: LOCK_TIMEOUT_MS });
+    } catch (e: any) {
+      return {
+        success: false,
+        hunksApplied: 0,
+        hunksFailed: hunksInPatch,
+        message: `Could not lock ${filePath}: ${e?.message ?? e}`,
+        errorCode: ErrorCode.LOCK_TIMEOUT,
+        stale: true,
+        recovery: "Another edit holds this file. Wait and retry.",
+      };
     }
   }
 
-  return result;
+  try {
+    let source: string;
+    try {
+      source = (await readDecoded(filePath)).text;
+    } catch {
+      return { success: false, hunksApplied: 0, hunksFailed: hunksInPatch, message: `Cannot read file: ${filePath}` };
+    }
+    const casHash = computeHash(source);
+
+    const result = applyPatchToSource(source, patchText, options);
+
+    if (result.success && result.newSource && !dryRun) {
+      let current: string;
+      try {
+        current = (await readDecoded(filePath)).text;
+      } catch (e: any) {
+        return {
+          ...result,
+          success: false,
+          message: `CAS failed for ${filePath}: file could not be re-read (${e?.message ?? e})`,
+          errorCode: ErrorCode.STALE_ANCHOR,
+          stale: true,
+          recovery: "Re-read the file and retry the edit.",
+        };
+      }
+      if (computeHash(current) !== casHash) {
+        return {
+          ...result,
+          success: false,
+          message: `CAS failed for ${filePath}: file changed while editing`,
+          errorCode: ErrorCode.STALE_ANCHOR,
+          stale: true,
+          recovery: "Re-read the file and retry the edit.",
+        };
+      }
+      try {
+        await safeWrite(filePath, result.newSource);
+      } catch {
+        return { success: false, hunksApplied: result.hunksApplied, hunksFailed: result.hunksFailed, message: `Cannot write file: ${filePath}` };
+      }
+    }
+
+    return result;
+  } finally {
+    release?.();
+  }
 }
 
 // --- Internal hunk application ---

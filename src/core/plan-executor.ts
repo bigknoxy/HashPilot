@@ -8,6 +8,8 @@ import { recordEvent, ErrorCode } from "./telemetry";
 import type { TelemetryEvent } from "./telemetry";
 import { createChangeSet, buildProvenanceFields } from "./provenance";
 import { readDecoded } from "./encoding";
+import { acquireSortedLocks, LOCK_TIMEOUT_MS } from "./locking";
+import { existsSync } from "node:fs";
 
 // ── Result types ──────────────────────────────────────────────────────
 
@@ -17,6 +19,7 @@ export interface StepResult {
   operation: string;
   success: boolean;
   message: string;
+  errorCode?: string;
   elapsed_ms: number;
 }
 
@@ -41,6 +44,8 @@ export interface PlanResult {
   unrevertedFiles?: string[];
   /** Set when the plan was refused outright; drives the process exit code. */
   errorCode?: string;
+  /** Human-readable failure detail for plan-level refusals (e.g. lock timeout). */
+  message?: string;
   /** Work the planner could not compute. Non-empty means the plan was partial. */
   unresolved: EditPlan["unresolved"];
 }
@@ -60,6 +65,8 @@ export async function executePlan(
     context?: string;
     /** Proceed even though part of the intent could not be planned. */
     yes?: boolean;
+    /** Override the per-file lock wait (ms). Primarily for tests. */
+    lockTimeoutMs?: number;
     /** Test seam: substitute the verification runner. The CLI never sets this;
     * it defaults to verifyChanges and exists so the rollback decision can be
     * exercised deterministically without spawning real commands. */
@@ -95,6 +102,50 @@ export async function executePlan(
   const planReason = options.reason ?? `${plan.intent.operation} on '${plan.intent.symbol}'`;
   const changeSetId = createChangeSet();
   const stepTotal = plan.steps.length;
+
+  // Acquire locks for every existing impacted file in deterministic order
+  // before snapshot/read/write, and hold them through verification/rollback so
+  // a concurrent edit cannot invalidate the rollback snapshot. Missing files
+  // are left to fail at the step (preserving the existing step-error path).
+  let releaseLocks: (() => void) | undefined;
+  if (!dryRun) {
+    const lockFiles = [...new Set(plan.steps.map((s) => s.file))].filter((f) => existsSync(f));
+    if (lockFiles.length > 0) {
+      try {
+        releaseLocks = await acquireSortedLocks(lockFiles, {
+          timeoutMs: options.lockTimeoutMs ?? LOCK_TIMEOUT_MS,
+        });
+      } catch (e: any) {
+        const message = `Could not lock plan files: ${e?.message ?? e}`;
+        recordEvent({
+          operation: `intent-${plan.intent.operation}`,
+          route: "intent",
+          success: false,
+          elapsed_ms: Date.now() - start,
+          files_count: lockFiles.length,
+          errorCode: ErrorCode.LOCK_TIMEOUT,
+          changeSetId,
+          actor: planActor,
+          taskId: planTaskId,
+          reason: planReason,
+          context: planContext,
+        });
+        return {
+          success: false,
+          intent: plan.intent,
+          plan,
+          steps: [],
+          summary: { totalSteps: plan.steps.length, succeeded: 0, failed: 0, elapsed_ms: Date.now() - start },
+          reverted: false,
+          errorCode: ErrorCode.LOCK_TIMEOUT,
+          message,
+          unresolved,
+        };
+      }
+    }
+  }
+
+  try {
 
   // Snapshot all impacted files for rollback.
   //
@@ -140,11 +191,13 @@ export async function executePlan(
     let stepMessage = "";
     let stepNewSource: string | undefined;
     let stepSource: string | undefined;
+    let stepErrorCode: string | undefined;
 
     try {
       stepSource = (await readDecoded(step.file)).text;
       const source = stepSource;
-      let result: { success: boolean; message: string; newSource?: string };
+      const sourceHash = computeHash(source);
+      let result: { success: boolean; message: string; newSource?: string; errorCode?: string };
 
       switch (step.operation) {
         case "insert-parameter":
@@ -160,6 +213,8 @@ export async function executePlan(
           break;
 
         case "replace-hash": {
+          // replaceHash verifies its own anchor against a fresh read, so a
+          // concurrent write between here and its read still fails/relocates.
           const srcHash = computeHash(source);
           const hashResult = await replaceHash(step.file, srcHash, step.params.newContent!, { dryRun });
           result = hashResult;
@@ -191,9 +246,30 @@ export async function executePlan(
       stepSuccess = result.success;
       stepMessage = result.message;
       stepNewSource = result.newSource;
+      stepErrorCode = result.errorCode;
 
       if (stepSuccess && stepNewSource && !dryRun) {
-        await safeWrite(step.file, stepNewSource);
+        // CAS against the pre-step read: a non-HashPilot writer can still race
+        // us even while the advisory lock is held.
+        let current: string;
+        try {
+          current = (await readDecoded(step.file)).text;
+        } catch (e: any) {
+          stepSuccess = false;
+          stepNewSource = undefined;
+          stepMessage = `CAS failed for ${step.file}: file could not be re-read (${e?.message ?? e})`;
+          stepErrorCode = ErrorCode.STALE_ANCHOR;
+          current = "";
+        }
+        if (stepSuccess && computeHash(current) !== sourceHash) {
+          stepSuccess = false;
+          stepNewSource = undefined;
+          stepMessage = `CAS failed for ${step.file}: file changed while editing`;
+          stepErrorCode = ErrorCode.STALE_ANCHOR;
+        }
+        if (stepSuccess) {
+          await safeWrite(step.file, stepNewSource!);
+        }
       }
     } catch (err: any) {
       stepSuccess = false;
@@ -206,6 +282,7 @@ export async function executePlan(
       operation: step.operation,
       success: stepSuccess,
       message: stepMessage,
+      ...(stepErrorCode ? { errorCode: stepErrorCode } : {}),
       elapsed_ms: Date.now() - stepStart,
     });
 
@@ -232,6 +309,7 @@ export async function executePlan(
       file: step.file,
       language: detectLanguage(step.file) || undefined,
       success: stepSuccess,
+      ...(stepErrorCode ? { errorCode: stepErrorCode as ErrorCode } : {}),
       elapsed_ms: Date.now() - stepStart,
       ...stepProvenance,
     });
@@ -328,6 +406,7 @@ export async function executePlan(
   //
   // VERIFY_FAILED has its own slot (code 4). A bare step failure carries no
   // errorCode and the exit-code system maps `success: false` to code 2.
+  const staleStepFailed = results.some((r) => !r.success && r.errorCode === ErrorCode.STALE_ANCHOR);
   const errorCode: ErrorCode | undefined =
     unrevertedFiles.length > 0
       ? ErrorCode.ROLLBACK_INCOMPLETE
@@ -337,7 +416,9 @@ export async function executePlan(
           ? ErrorCode.VERIFY_FAILED
           : verifySkipped
             ? ErrorCode.VERIFY_NO_CHECKS
-            : undefined;
+            : staleStepFailed
+              ? ErrorCode.STALE_ANCHOR
+              : undefined;
 
   recordEvent({
     operation: `intent-${plan.intent.operation}`,
@@ -372,6 +453,9 @@ export async function executePlan(
     errorCode,
     unresolved,
   };
+  } finally {
+    releaseLocks?.();
+  }
 }
 
 // ── Top-level API: intent → plan → execute ────────────────────────────
