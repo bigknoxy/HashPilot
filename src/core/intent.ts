@@ -337,7 +337,10 @@ function resolveFile(source: string, absPath: string, symbol: string): FileResol
     return false;
     }
 
-  function walk(node: any) {
+  // Explicit work stack: a pathologically deep tree overflows the call stack.
+  const stack: any[] = [tree.rootNode];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
     if (REF_IDENTS.has(node.type) && node.text === symbol) {
       const parent = node.parent;
       const isDeclName =
@@ -355,10 +358,9 @@ function resolveFile(source: string, absPath: string, symbol: string): FileResol
          });
         }
        }
-    for (const child of node.children) walk(child);
+    const children = node.children;
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
     }
-
-  walk(tree.rootNode);
   return { refs, unresolvable: false, bindings };
 }
 

@@ -473,6 +473,27 @@ const PARAM_CONTEXT = new Set([
     "formal_parameters",
 ]);
 
+/**
+ * Preorder tree walk with an explicit work stack. Deep but valid trees overflow
+ * the JS call stack under recursion; pushing children in reverse preserves the
+ * original left-to-right recursive order. Returning `true` stops the walk,
+ * `"skip"` skips the current node's children.
+ */
+function walkPreorder(
+  root: Parser.SyntaxNode,
+  visit: (node: Parser.SyntaxNode) => boolean | "skip" | void,
+): void {
+  const stack: Parser.SyntaxNode[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    const control = visit(node);
+    if (control === true) return;
+    if (control === "skip") continue;
+    const children = node.children;
+    for (let i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+  }
+}
+
 /** A place in a file where a name is *bound* (declared or imported). */
 interface BindingSite {
   row: number;
@@ -522,7 +543,7 @@ function collectBindingSites(
     return false;
     }
 
-  function walk(node: Parser.SyntaxNode) {
+  walkPreorder(tree.rootNode, (node) => {
      // Declaration site: a symbol-kind node whose declared name matches.
     if (cfg.symbolKinds.includes(node.type)) {
       const nameNode =
@@ -538,16 +559,13 @@ function collectBindingSites(
     if (isIdent && node.text === oldName) {
       if (isImportBinding(node)) {
         push(node.startPosition.row + 1, "import", node.startIndex);
-        return; // an import is a binding on its own; don't re-count as a param
+        return "skip"; // an import is a binding on its own; don't re-count as a param
         }
       if (isParamBinding(node)) {
         push(node.startPosition.row + 1, "parameter", node.startIndex);
         }
       }
-    for (const child of node.children) walk(child);
-    }
-
-  walk(tree.rootNode);
+    });
   return sites;
 }
 
@@ -591,14 +609,12 @@ function renameSymbolUnchecked(
       symbolFound: true,
       };
    }
-  function findRefs(node: Parser.SyntaxNode) {
+  walkPreorder(tree.rootNode, (node) => {
     if ((node.type === "identifier" || node.type === "type_identifier") && node.text === oldName) {
       edits.push({ start: node.startIndex, end: node.endIndex, text: newName });
       changes++;
     }
-    for (const child of node.children) findRefs(child);
-  }
-  findRefs(tree.rootNode);
+  });
 
   if (changes === 0) return { success: false, path: filePath, operation: "rename-symbol", changes: 0, message: `Symbol '${oldName}' not found`, errorCode: ErrorCode.SYMBOL_NOT_FOUND };
 
@@ -627,7 +643,7 @@ function replaceBodyUnchecked(
   const edits: { start: number; end: number; text: string }[] = [];
   let changes = 0;
 
-  function findAndReplace(node: Parser.SyntaxNode): boolean {
+  walkPreorder(tree.rootNode, (node) => {
     if (cfg!.functionTypes.includes(node.type)) {
       const nameNode = node.childForFieldName("name");
       if (nameNode && nameNode.text === symbolName) {
@@ -665,12 +681,7 @@ function replaceBodyUnchecked(
         }
       }
     }
-    for (const child of node.children) {
-      if (findAndReplace(child)) return true;
-    }
-    return false;
-  }
-  findAndReplace(tree.rootNode);
+  });
 
   if (changes === 0) return { success: false, path: filePath, operation: "replace-body", changes: 0, message: `Symbol '${symbolName}' not found or has no body`, errorCode: ErrorCode.SYMBOL_NOT_FOUND };
 
@@ -731,22 +742,21 @@ const IMPORT_CONFIGS: Record<string, ImportConfig> = {
     lineTemplate: "import \"{spec}\"\n",
     fallbackInsert: (root) => {
       // Insert after package_clause when no imports exist
-      function findPkg(n: Parser.SyntaxNode): number | null {
-        if (n.type === "package_clause") return n.endIndex;
-        for (let i = 0; i < n.childCount; i++) {
-          const r = findPkg(childAt(n, i));
-          if (r !== null) return r;
+      let found = null as number | null;
+      walkPreorder(root, (n) => {
+        if (n.type === "package_clause") {
+          found = n.endIndex;
+          return true;
         }
-        return null;
-      }
-      return findPkg(root);
+      });
+      return found;
     },
     // Insert into existing grouped import block (import ( ... )) rather than creating a new line
     groupedInsert: (source, root, newImportLine) => {
       // Find the last grouped import_declaration (has import_spec_list child)
       // Assigned inside a nested function, so narrowing must not see the null initializer.
       let grouped = null as Parser.SyntaxNode | null;
-      function findLastGrouped(n: Parser.SyntaxNode) {
+      walkPreorder(root, (n) => {
         if (n.type === "import_declaration") {
           for (let i = 0; i < n.childCount; i++) {
             if (childAt(n, i).type === "import_spec_list") {
@@ -755,9 +765,7 @@ const IMPORT_CONFIGS: Record<string, ImportConfig> = {
             }
           }
         }
-        for (let i = 0; i < n.childCount; i++) findLastGrouped(childAt(n, i));
-      }
-      findLastGrouped(root);
+      });
       if (!grouped) return null;
 
       // Find the import_spec_list and its closing paren
@@ -846,8 +854,7 @@ function addJsImportMerged(
   if (!parts) return null;
 
   let target: Parser.SyntaxNode | null = null;
-  function findTarget(node: Parser.SyntaxNode) {
-    if (target) return;
+  walkPreorder(tree.rootNode, (node) => {
     if (node.type === "import_statement") {
       // `import type { .. }` erases its bindings at compile time, so merging a
       // value import into one would silently delete it from the output (#103).
@@ -856,14 +863,12 @@ function addJsImportMerged(
         for (const c of node.children) {
           if (c.type === "string" && unquoteLiteral(c.text) === parts!.module) {
             target = node;
-            return;
+            return true;
           }
         }
       }
     }
-    for (const child of node.children) findTarget(child);
-  }
-  findTarget(tree.rootNode);
+  });
   if (!target) return null;
 
   const clause = findChildByType(target, "import_clause");
@@ -1009,7 +1014,7 @@ function requireCallModule(node: Parser.SyntaxNode | null): string | null {
 
 function collectRequireDecls(root: Parser.SyntaxNode): CjsRequireDecl[] {
   const found: CjsRequireDecl[] = [];
-  function walk(node: Parser.SyntaxNode) {
+  walkPreorder(root, (node) => {
     if (node.type === "lexical_declaration" || node.type === "variable_declaration") {
       const declarators = node.children.filter((c) => c.type === "variable_declarator");
       // `const a = require("x"), b = require("y")` shares one statement, so
@@ -1021,13 +1026,11 @@ function collectRequireDecls(root: Parser.SyntaxNode): CjsRequireDecl[] {
         const module = requireCallModule(value ?? d.children[d.children.length - 1] ?? null);
         if (module !== null && pattern && (pattern.type === "object_pattern" || pattern.type === "identifier")) {
           found.push({ node, module, pattern });
-          return;
+          return "skip";
         }
       }
     }
-    for (const child of node.children) walk(child);
-  }
-  walk(root);
+  });
   return found;
 }
 
@@ -1303,16 +1306,16 @@ function addImportUnchecked(
   if (lang === "typescript" || lang === "tsx" || lang === "javascript") {
     if (/^[\w$@][\w$@./:-]*$/.test(importSpec) && !importSpec.startsWith("from ")) {
       let present = false;
-      const walk = (node: Parser.SyntaxNode) => {
-        if (present) return;
+      walkPreorder(tree.rootNode, (node) => {
         if (node.type === "import_statement") {
           for (const c of node.children) {
-            if (c.type === "string" && unquoteLiteral(c.text) === importSpec) present = true;
+            if (c.type === "string" && unquoteLiteral(c.text) === importSpec) {
+              present = true;
+              return true;
+            }
           }
         }
-        for (const child of node.children) walk(child);
-      };
-      walk(tree.rootNode);
+      });
       if (present) {
         return { success: false, path: filePath, operation: "add-import", changes: 0, message: `Import for '${importSpec}' already exists` };
       }
@@ -1343,11 +1346,9 @@ function addImportUnchecked(
   }
 
   let lastImportEnd = 0;
-  function findLastImport(node: Parser.SyntaxNode) {
+  walkPreorder(tree.rootNode, (node) => {
     if (icfg!.nodeTypes.includes(node.type)) lastImportEnd = Math.max(lastImportEnd, node.endIndex);
-    for (const child of node.children) findLastImport(child);
-  }
-  findLastImport(tree.rootNode);
+  });
 
   const resolvedSpec = resolvedBare ?? (icfg.transformSpec ? icfg.transformSpec(importSpec) : importSpec);
   const newImportLine = icfg.lineTemplate.replace("{spec}", resolvedSpec);
@@ -1664,17 +1665,15 @@ function removeImportGeneric(
   const wantName = form.name ?? (wantModule ? undefined : importSpec.trim());
 
   const models: ImportModel[] = [];
-  function collect(node: Parser.SyntaxNode) {
+  walkPreorder(tree.rootNode, (node) => {
     if (icfg && icfg.nodeTypes.includes(node.type)) {
       const model = buildImportModel(node, lang);
       if (model) {
         models.push(model);
-        return;
+        return "skip";
       }
     }
-    for (const child of node.children) collect(child);
-  }
-  collect(tree.rootNode);
+  });
 
   const edits: { start: number; end: number; replace?: string }[] = [];
   let changeCount = 0;
@@ -1736,11 +1735,8 @@ function removeRustImport(source: string, tree: Parser.Tree, filePath: string, i
   const changes: { start: number; end: number; replace?: string }[] = [];
   let changeCount = 0;
 
-  function walk(node: Parser.SyntaxNode) {
-    if (node.type !== "use_declaration") {
-      for (let i = 0; i < node.childCount; i++) walk(childAt(node, i));
-      return;
-    }
+  walkPreorder(tree.rootNode, (node) => {
+    if (node.type !== "use_declaration") return;
 
     // Check if this use_declaration has a grouped use_list
     const scopeList = findChildByType(node, "scoped_use_list");
@@ -1749,7 +1745,7 @@ function removeRustImport(source: string, tree: Parser.Tree, filePath: string, i
       if (useList) {
         // Grouped: `use X::{A, B, C}`
         const matched = findUseListMatches(useList, importSpec);
-        if (matched.size === 0) return;
+        if (matched.size === 0) return "skip";
 
         const nonMatched = getUseListItems(useList).filter((it) => !matched.has(it));
         changeCount += matched.size;
@@ -1769,7 +1765,7 @@ function removeRustImport(source: string, tree: Parser.Tree, filePath: string, i
           const newInner = " " + itemTexts.join(", ") + " ";
           changes.push({ start: useList.startIndex + 1, end: useList.endIndex - 1, replace: newInner });
         }
-        return;
+        return "skip";
       }
     }
 
@@ -1778,9 +1774,8 @@ function removeRustImport(source: string, tree: Parser.Tree, filePath: string, i
       changes.push({ start: node.startIndex, end: node.endIndex });
       changeCount++;
     }
-  }
-
-  walk(tree.rootNode);
+    return "skip";
+  });
 
   if (changes.length === 0 || changeCount === 0) {
     return { success: false, path: filePath, operation: "remove-import", changes: 0, message: `No import for '${importSpec}' found` };
@@ -1857,21 +1852,33 @@ function rustUseMatchesSimple(node: Parser.SyntaxNode, importSpec: string): bool
 
 /** Walk a scoped path and check if the rightmost segment equals importSpec */
 function lastSegmentMatches(node: Parser.SyntaxNode, importSpec: string): boolean {
-  for (let i = node.childCount - 1; i >= 0; i--) {
-    const child = childAt(node, i);
-    if (child.type === "identifier") return child.text === importSpec;
-    if (child.type === "scoped_identifier") return lastSegmentMatches(child, importSpec);
+  let cur: Parser.SyntaxNode | null = node;
+  while (cur) {
+    let next: Parser.SyntaxNode | null = null;
+    for (let i = cur.childCount - 1; i >= 0; i--) {
+      const child = childAt(cur, i);
+      if (child.type === "identifier") return child.text === importSpec;
+      if (child.type === "scoped_identifier") {
+        next = child;
+        break;
+      }
+    }
+    cur = next;
   }
   return false;
 }
 
 /** Find the last identifier in a scoped_identifier tree */
 function findLastIdentifier(node: Parser.SyntaxNode): Parser.SyntaxNode | null {
-  for (let i = node.childCount - 1; i >= 0; i--) {
-    const child = childAt(node, i);
-    if (child.type === "identifier") return child;
-    const found = findLastIdentifier(child);
-    if (found) return found;
+  // Right-to-left DFS over `node`'s descendants: push children left-to-right
+  // so the rightmost pops first. The root itself is not a candidate, matching
+  // the original recursive search over `node.childCount`.
+  const stack: Parser.SyntaxNode[] = [];
+  for (let i = 0; i < node.childCount; i++) stack.push(childAt(node, i));
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    if (cur.type === "identifier") return cur;
+    for (let i = 0; i < cur.childCount; i++) stack.push(childAt(cur, i));
   }
   return null;
 }
@@ -1943,15 +1950,13 @@ function findInsertAnchor(tree: Parser.Tree, lang: string, symbolName: string): 
   const candidates: Parser.SyntaxNode[] = [];
   const rejected: Parser.SyntaxNode[] = [];
 
-  function walk(node: Parser.SyntaxNode) {
+  walkPreorder(tree.rootNode, (node) => {
     const nameNode = node.childForFieldName("name");
     if (nameNode && nameNode.text === symbolName) {
       if (allowed.has(node.type)) candidates.push(promoteAnchor(node));
       else rejected.push(node);
     }
-    for (const child of node.children) walk(child);
-  }
-  walk(tree.rootNode);
+  });
 
   // Promotion can map two declarators onto the same statement.
   const seen = new Set<number>();
@@ -2091,7 +2096,7 @@ function parsePythonFromImport(
   // Walk AST to find existing import_from_statement for the same module
   // Assigned inside a nested function, so narrowing must not see the null initializer.
   let existingNode = null as Parser.SyntaxNode | null;
-  function findExisting(n: Parser.SyntaxNode) {
+  walkPreorder(tree.rootNode, (n) => {
     if (n.type === "import_from_statement") {
       // Check if the module matches
       for (let i = 0; i < n.childCount; i++) {
@@ -2100,14 +2105,12 @@ function parsePythonFromImport(
           // First dotted_name after "from" is the module
           if (child.text === targetModule) {
             existingNode = n;
-            return;
+            return "skip";
           }
         }
       }
     }
-    for (let i = 0; i < n.childCount; i++) findExisting(childAt(n, i));
-  }
-  findExisting(tree.rootNode);
+  });
 
   if (existingNode) {
     // Merge: append new names to existing from-import
@@ -2250,7 +2253,7 @@ function insertCallArgUnchecked(
   const edits: { start: number; end: number; text: string }[] = [];
 
   // Collect call_expression / call nodes where function name matches
-  function findCalls(node: Parser.SyntaxNode) {
+  walkPreorder(tree.rootNode, (node) => {
     // TypeScript/JS/Go/Rust: call_expression; Python: call
     if (node.type === "call_expression" || node.type === "call") {
       const fnNode = node.childForFieldName("function");
@@ -2266,10 +2269,7 @@ function insertCallArgUnchecked(
         }
       }
     }
-    for (const child of node.children) findCalls(child);
-  }
-
-  findCalls(tree.rootNode);
+  });
 
   if (edits.length === 0) return { success: false, path: filePath, operation: "insert-call-arg", changes: 0, message: `No call sites for '${functionName}' found` };
 
@@ -2288,18 +2288,25 @@ function insertCallArgUnchecked(
  * Handles: simple identifiers, member expressions (obj.method), and scoped identifiers.
  */
 function extractCallableName(node: Parser.SyntaxNode): string | null {
-  if (node.type === "identifier") return node.text;
-  if (node.type === "property_identifier") return node.text;
-  // For member_expression (obj.method), return the property name
-  if (node.type === "member_expression") {
-    const prop = node.childForFieldName("property");
-    if (prop) return extractCallableName(prop);
-  }
-  // Walk children for scoped identifiers (e.g., Rust's scoped_identifier)
-  for (const child of node.children) {
-    if (child.type === "identifier" || child.type === "property_identifier") {
-      return child.text;
+  let cur: Parser.SyntaxNode | null = node;
+  while (cur) {
+    if (cur.type === "identifier") return cur.text;
+    if (cur.type === "property_identifier") return cur.text;
+    // For member_expression (obj.method), return the property name
+    if (cur.type === "member_expression") {
+      const prop = cur.childForFieldName("property");
+      if (prop) {
+        cur = prop;
+        continue;
+      }
     }
+    // Walk children for scoped identifiers (e.g., Rust's scoped_identifier)
+    for (const child of cur.children) {
+      if (child.type === "identifier" || child.type === "property_identifier") {
+        return child.text;
+      }
+    }
+    return null;
   }
   return null;
 }
