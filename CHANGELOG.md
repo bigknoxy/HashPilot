@@ -1,3 +1,23 @@
+# [4.10.0](https://github.com/bigknoxy/HashPilot/compare/v4.9.1...v4.10.0) (2026-12-25)
+
+
+### Bug Fixes
+
+* cache telemetry metadata checks and prefilter redaction ([#247](https://github.com/bigknoxy/HashPilot/issues/247)) ([55d0a81](https://github.com/bigknoxy/HashPilot/commit/55d0a815495cc6c63d61438bc5d1a9b8211b0af8))
+* cache write-boundary deny targets and project roots ([#249](https://github.com/bigknoxy/HashPilot/issues/249)) ([c1153ed](https://github.com/bigknoxy/HashPilot/commit/c1153ed0e3e8899e694acacadf5d4489047d4dd7))
+* guard diff apply and intent steps with lock and CAS ([#253](https://github.com/bigknoxy/HashPilot/issues/253)) ([994ace8](https://github.com/bigknoxy/HashPilot/commit/994ace8aaf30d956b38427192f3e27927f48d922))
+* lock snapshot index mutations and surface corrupt lines ([3ce21a0](https://github.com/bigknoxy/HashPilot/commit/3ce21a0968666c3f77b1442e64483949e58cd8c5))
+* make AST tree walks iterative for deep valid trees ([#239](https://github.com/bigknoxy/HashPilot/issues/239)) ([c423eb8](https://github.com/bigknoxy/HashPilot/commit/c423eb8be0ff62b71ba53ac2844758425ecbd3de))
+* polish merged changes and close remaining backlog items ([defcbc1](https://github.com/bigknoxy/HashPilot/commit/defcbc15497bcfe978071bb3b9b9f3b7034f8e43)), closes [#239](https://github.com/bigknoxy/HashPilot/issues/239) [#246](https://github.com/bigknoxy/HashPilot/issues/246) [#247](https://github.com/bigknoxy/HashPilot/issues/247) [#249](https://github.com/bigknoxy/HashPilot/issues/249) [#250](https://github.com/bigknoxy/HashPilot/issues/250) [#251](https://github.com/bigknoxy/HashPilot/issues/251) [#253](https://github.com/bigknoxy/HashPilot/issues/253) [#254](https://github.com/bigknoxy/HashPilot/issues/254) [#255](https://github.com/bigknoxy/HashPilot/issues/255)
+* stream grep output and stop at global cap ([#246](https://github.com/bigknoxy/HashPilot/issues/246)) ([5e267de](https://github.com/bigknoxy/HashPilot/commit/5e267de010ee2d4c9b772aa5f356daa992c8d2f3))
+* unify CLI and MCP range validation ([#254](https://github.com/bigknoxy/HashPilot/issues/254)) ([b4df187](https://github.com/bigknoxy/HashPilot/commit/b4df187f28064a610874d727e9c518732575c0b8))
+
+
+### Features
+
+* bound concurrency in readMany and editMany ([#251](https://github.com/bigknoxy/HashPilot/issues/251)) ([82901a7](https://github.com/bigknoxy/HashPilot/commit/82901a7728f2412922d9a93364a842eae56d323a))
+* **cli:** add skill install command for agent hosts ([3726604](https://github.com/bigknoxy/HashPilot/commit/3726604a5b3a1d41aaae80442bbe5380d446339d))
+
 ## [4.9.1](https://github.com/bigknoxy/HashPilot/compare/v4.9.0...v4.9.1) (2026-12-25)
 
 
