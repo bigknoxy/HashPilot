@@ -80,6 +80,21 @@ describe("documented output shapes", () => {
     expect(Array.isArray(parsed.data.results)).toBe(true);
   });
 
+  test("grep-many --max-results is a global cap across multiple files", () => {
+    const dir = mkdtempSync(join(tmpdir(), "hashpilot-grep-cap-"));
+    try {
+      for (let i = 0; i < 4; i++) {
+        writeFileSync(join(dir, `f${i}.txt`), "TARGET one\nTARGET two\n");
+      }
+      const res = run(["grep-many", "TARGET", dir, "--max-results", "2"]);
+      expect(res.code).toBe(0);
+      const parsed = JSON.parse(res.stdout);
+      expect(parsed.data.results.length).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("doctor returns an object with a checks array under data", () => {
     const parsed = JSON.parse(run(["doctor", "--json"]).stdout);
     expect(Array.isArray(parsed.data.checks)).toBe(true);

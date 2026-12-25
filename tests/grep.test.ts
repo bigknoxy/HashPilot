@@ -132,6 +132,55 @@ describe("grepMany", () => {
     expect(result.results.length).toBe(1);
   });
 
+  test("maxResults is a global cap over many files and preserves grep order", async () => {
+    const dir = join(TMP_DIR, "global-cap");
+    mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < 10; i++) {
+      writeFileSync(join(dir, `f${i}.txt`), "needle one\nneedle two\nneedle three\nneedle four\n");
+    }
+
+    const unlimited = await grepMany("needle", [dir]);
+    expect(unlimited.error).toBeUndefined();
+    expect(unlimited.results.length).toBe(40);
+
+    const one = await grepMany("needle", [dir], { maxResults: 1 });
+    expect(one.error).toBeUndefined();
+    expect(one.results.length).toBe(1);
+    expect(new Set(one.results.map((r) => r.path)).size).toBe(1);
+    expect(one.results).toEqual(unlimited.results.slice(0, 1));
+
+    const five = await grepMany("needle", [dir], { maxResults: 5 });
+    expect(five.error).toBeUndefined();
+    expect(five.results.length).toBe(5);
+    expect(five.results).toEqual(unlimited.results.slice(0, 5));
+  });
+
+  test("maxResults caps a single file and keeps correct columns", async () => {
+    const file = join(TMP_DIR, "single-cap.ts");
+    writeFileSync(
+      file,
+      Array.from({ length: 20 }, (_, i) => `${i % 2 === 0 ? "  " : ""}needle ${i}`).join("\n") + "\n"
+    );
+    const result = await grepMany("needle", [file], { maxResults: 3 });
+    expect(result.error).toBeUndefined();
+    expect(result.results.length).toBe(3);
+    expect(result.results.map((r) => r.column)).toEqual([3, 1, 3]);
+  });
+
+  test("does not mutate the caller's paths array while sorting roots", async () => {
+    const paths = [TMP_DIR, join(TMP_DIR, "we:ird")];
+    const original = [...paths];
+    await grepMany("foo", paths);
+    expect(paths).toEqual(original);
+  });
+
+  test("reuses the column regex across multiple lines without lastIndex drift", async () => {
+    const file = join(TMP_DIR, "columns.ts");
+    writeFileSync(file, "TARGET\n         TARGET\n  TARGET\n");
+    const result = await grepMany("TARGET", [file]);
+    expect(result.results.map((r) => r.column)).toEqual([1, 10, 3]);
+  });
+
   test("no match returns empty results (exit code 1)", async () => {
     const result = await grepMany("NonExistentPatternXYZ_", [TMP_DIR]);
     expect(result.results).toEqual([]);
@@ -271,6 +320,20 @@ describe("grepMany line parsing (#105)", () => {
     writeFileSync(file, 'const url = "http://x:8080/TARGET";\n');
     const result = await grepMany("TARGET", [file]);
     expect(result.results[0].content).toBe('const url = "http://x:8080/TARGET";');
+  });
+
+  test("a colon-containing root with multiple files parses every path", async () => {
+    const dir = join(TMP_DIR, "multi:colon");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "a.ts"), "const TARGET = 1;\n");
+    writeFileSync(join(dir, "b.ts"), "let TARGET = 2;\n");
+
+    const result = await grepMany("TARGET", [dir]);
+    expect(result.error).toBeUndefined();
+    expect(result.results.length).toBe(2);
+    const byPath = new Map(result.results.map((r) => [r.path, r]));
+    expect(byPath.get(join(dir, "a.ts"))?.content).toBe("const TARGET = 1;");
+    expect(byPath.get(join(dir, "b.ts"))?.content).toBe("let TARGET = 2;");
   });
 
   test("an unmatchable-in-JS pattern still reports a column rather than throwing", async () => {

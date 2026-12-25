@@ -29,16 +29,20 @@ export async function grepMany(
 ): Promise<GrepManyResult> {
   const start = Date.now();
   try {
+    const flooredCap = typeof options.maxResults === "number" && Number.isFinite(options.maxResults) && options.maxResults > 0
+      ? Math.floor(options.maxResults)
+      : 0;
+    const cap = flooredCap > 0 ? flooredCap : undefined;
     // `-H` forces the filename prefix even for a single file argument, so every
     // output line has the same shape and the parser never has to guess (#105).
     const args: string[] = ["-rnH"];
     if (options.ignoreCase) args.push("-i");
     if (options.wordMatch) args.push("-w");
     if (options.filePattern) args.push("--include", options.filePattern);
-    if (options.maxResults) args.push("-m", String(options.maxResults));
+    // Keep `-m` as a per-file prefilter, but enforce the global cap below.
+    if (cap !== undefined) args.push("-m", String(cap));
     args.push("-E", pattern, ...paths);
 
-    const result = await runCommand("grep", args);
     // Sort roots and compile the column regex once per call, not once per
     // output line. On a large search result the per-line form repeated the
     // sort and RegExp compilation thousands of times.
@@ -50,19 +54,18 @@ export async function grepMany(
     } catch {
       // A POSIX ERE grep accepts but JS does not. Column 1 is the honest floor.
     }
-    const lines = result.stdout.split("\n").filter(Boolean);
-    const results: GrepResult[] = lines.flatMap((line) => {
-      const parsed = parseGrepLine(line, rootsByLength);
-      if (!parsed) return [];
-      return [{ ...parsed, column: columnOf(parsed.content, columnRe), match: pattern }];
-    });
-    // `grep -m` is per-file, so a directory search could return far more than
-    // maxResults. Enforce the documented global cap after parsing.
-    const limited = options.maxResults && options.maxResults > 0
-      ? results.slice(0, options.maxResults)
-      : results;
 
-    return { pattern, results: limited, elapsed_ms: Date.now() - start };
+    const results: GrepResult[] = [];
+    const onLine = (line: string): boolean => {
+      const parsed = parseGrepLine(line, rootsByLength);
+      if (!parsed) return false;
+      results.push({ ...parsed, column: columnOf(parsed.content, columnRe), match: pattern });
+      return cap !== undefined && results.length >= cap;
+    };
+    // Stream stdout line-by-line; when the global cap is reached the child is
+    // killed and any remaining output is ignored instead of being buffered.
+    await runCommand("grep", args, onLine);
+    return { pattern, results, elapsed_ms: Date.now() - start };
   } catch (e: any) {
     if (e?.code === 1 && !e.stderr) {
       return { pattern, results: [], elapsed_ms: Date.now() - start };
@@ -85,7 +88,8 @@ export async function grepMany(
  * their prefix eaten and a fabricated `column` (#105). Parsing is now anchored
  * on the search roots: the longest root the line starts with is stripped first,
  * so a root containing a colon parses correctly, and everything after the line
- * number is content, verbatim.
+ * number is content, verbatim. `rootsByLength` is sorted once by the caller and
+ * never copied or re-sorted here.
  */
 function parseGrepLine(
   line: string,
@@ -163,32 +167,100 @@ function detectSymbolKind(content: string, _name: string): string {
   return "unknown";
 }
 
+const MAX_STDERR_CHARS = 64 * 1024;
+
+/**
+ * Run a command, feeding complete stdout lines to `onLine` as they arrive.
+ * Returning true from `onLine` stops the command immediately (the child is
+ * killed) and resolves successfully with whatever was collected. This keeps
+ * large directory searches bounded in memory when a result cap is set.
+ */
 function runCommand(
   cmd: string,
-  args: string[]
-): Promise<{ stdout: string; stderr: string; code: number }> {
+  args: string[],
+  onLine?: (line: string) => boolean
+): Promise<{ stderr: string; code: number | null; stopped: boolean }> {
   return new Promise((resolve, reject) => {
     const proc = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe"] });
-    // Buffer chunks and decode once: `stdout += chunk` coerced every chunk to
-    // a string and built an O(n²) rope for large searches.
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
-    proc.stdout.on("data", (d) => stdoutChunks.push(Buffer.isBuffer(d) ? d : Buffer.from(d)));
-    proc.stderr.on("data", (d) => stderrChunks.push(Buffer.isBuffer(d) ? d : Buffer.from(d)));
+    let stderr = "";
+    let pending = "";
+    let stopped = false;
+    let settled = false;
+
+    const stop = (): void => {
+      if (stopped) return;
+      stopped = true;
+      pending = "";
+      try {
+        proc.kill();
+      } catch {}
+    };
+
+    proc.stdout.setEncoding?.("utf8");
+    proc.stderr.setEncoding?.("utf8");
+
+    proc.stdout.on("data", (d) => {
+      if (stopped) return;
+      pending += typeof d === "string" ? d : Buffer.from(d).toString("utf8");
+      let newline = pending.indexOf("\n");
+      while (!stopped && newline !== -1) {
+        const line = pending.slice(0, newline);
+        pending = pending.slice(newline + 1);
+        if (line && onLine?.(line)) {
+          stop();
+          return;
+        }
+        newline = pending.indexOf("\n");
+      }
+    });
+
+    proc.stderr.on("data", (d) => {
+      if (stopped) return;
+      stderr += typeof d === "string" ? d : Buffer.from(d).toString("utf8");
+      if (stderr.length > MAX_STDERR_CHARS) stderr = stderr.slice(0, MAX_STDERR_CHARS);
+    });
+
     proc.on("close", (code) => {
-      const stdout = Buffer.concat(stdoutChunks).toString("utf8");
-      const stderr = Buffer.concat(stderrChunks).toString("utf8");
+      if (settled) return;
+      settled = true;
+      if (stopped) {
+        resolve({ stderr, code, stopped: true });
+        return;
+      }
+      // grep normally terminates every line with `\n`, but handle a final
+      // partial line just in case.
+      if (pending) {
+        const line = pending;
+        pending = "";
+        if (onLine?.(line)) {
+          stopped = true;
+          try {
+            proc.kill();
+          } catch {}
+          resolve({ stderr, code, stopped: true });
+          return;
+        }
+      }
       if (code === 1 && !stderr) {
-        resolve({ stdout, stderr, code });
+        resolve({ stderr, code, stopped: false });
       } else if (code !== 0) {
         const err: any = new Error(`Command failed: ${cmd} ${args.join(" ")}`);
         err.code = code;
         err.stderr = stderr;
         reject(err);
       } else {
-        resolve({ stdout, stderr, code });
+        resolve({ stderr, code, stopped: false });
       }
     });
-    proc.on("error", reject);
+
+    proc.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      if (stopped) {
+        resolve({ stderr, code: null, stopped: true });
+      } else {
+        reject(err);
+      }
+    });
   });
 }
