@@ -8,11 +8,12 @@
  * nothing.
  */
 
-import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { describe, test, expect, beforeAll, afterAll, afterEach } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync } from "fs";
 import { join } from "path";
 import { handleLine, callTool, PROTOCOL_VERSION } from "../src/mcp/server";
 import { OPERATIONS } from "../src/core/operations";
+import { computeHash } from "../src/core/read";
 
 // #156: the MCP server used to read its version from
 // `process.env.HASHPILOT_VERSION || "dev"`, which nothing in a real install
@@ -378,5 +379,98 @@ describe("MCP envelope matches the adapter contract (#104)", () => {
     );
     expect((payload.warnings as any[]).map((w) => w.code)).toContain("ROUTE_FALLBACK");
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+/**
+ * #254 — the MCP server had its own range parser that treated a malformed
+ * range as "no range" (whole-file edit) instead of rejecting it. These tests
+ * pin the shared contract: malformed input is INVALID_ARGUMENT, valid input
+ * still scopes the replacement, and an omitted range still means whole-file.
+ */
+describe("MCP range parsing matches the CLI (#254)", () => {
+  const ORIGINAL = "alpha\nbeta\ngamma\n";
+  let dir: string;
+  let file: string;
+
+  beforeAll(() => {
+    dir = makeFixtureDir("hashpilot-mcp-range-");
+    file = join(dir, "sample.ts");
+    writeFileSync(file, ORIGINAL);
+  });
+
+  afterEach(() => writeFileSync(file, ORIGINAL));
+
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  const wholeFileHash = () => computeHash(ORIGINAL);
+  const line2Hash = () => computeHash("beta");
+  const lines2to3Hash = () => computeHash("beta\ngamma");
+
+  test("a malformed replace_hash range is INVALID_ARGUMENT and never writes", async () => {
+    const before = readFileSync(file, "utf8");
+    for (const range of ["nope", "3:", "0", "5:2", ""]) {
+      const r = await callTool("replace_hash", {
+        file,
+        oldHash: wholeFileHash(),
+        newContent: "X",
+        range,
+      });
+      expect(r.isError, `range ${JSON.stringify(range)}`).toBe(true);
+      const err = (r.structuredContent as any).error;
+      expect(err.code, `range ${JSON.stringify(range)}`).toBe("INVALID_ARGUMENT");
+      // The MCP layer must reject with the shared parser's message, not let
+      // replaceHash infer a different (or no) range.
+      expect(err.message, `range ${JSON.stringify(range)}`).toContain(`Invalid --range "${range}"`);
+      expect(err.recovery, `range ${JSON.stringify(range)}`).toContain("N or N:M");
+    }
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
+  test("a valid single-line replace_hash range still replaces only that line", async () => {
+    const r = await callTool("replace_hash", {
+      file,
+      oldHash: line2Hash(),
+      newContent: "BETA",
+      range: "2",
+    });
+    expect(r.isError).toBe(false);
+    expect(readFileSync(file, "utf8")).toBe("alpha\nBETA\ngamma\n");
+  });
+
+  test("a valid range:range replaces exactly that line span", async () => {
+    const r = await callTool("replace_hash", {
+      file,
+      oldHash: lines2to3Hash(),
+      newContent: "BETA\ngamma",
+      range: "2:3",
+    });
+    expect(r.isError).toBe(false);
+    expect(readFileSync(file, "utf8")).toBe("alpha\nBETA\ngamma\n");
+  });
+
+  test("an omitted range still replaces the whole file (negative falsifier)", async () => {
+    const r = await callTool("replace_hash", {
+      file,
+      oldHash: wholeFileHash(),
+      newContent: "WHOLE",
+    });
+    expect(r.isError).toBe(false);
+    expect(readFileSync(file, "utf8")).toBe("WHOLE\n");
+  });
+
+  test("route_edit rejects a malformed range before routing", async () => {
+    const before = readFileSync(file, "utf8");
+    const r = await callTool("route_edit", {
+      file,
+      operation: "replace-hash",
+      method: "hash",
+      oldHash: wholeFileHash(),
+      newContent: "X",
+      range: "nope",
+    });
+    expect(r.isError).toBe(true);
+    expect((r.structuredContent as any).error.code).toBe("INVALID_ARGUMENT");
+    expect(readFileSync(file, "utf8")).toBe(before);
   });
 });

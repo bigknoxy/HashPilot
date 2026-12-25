@@ -20,6 +20,7 @@
 
 import { readMany, readHash } from "./read";
 import { grepMany, symbolLookupMany } from "./grep";
+import { parseRange } from "./cli-args";
 import { findSymbols,
   findSymbolsDetailed, astCapabilities } from "./ast-edit";
 import { routeEdit } from "./router";
@@ -83,12 +84,34 @@ function strArray(args: Record<string, unknown>, key: string): string[] {
   return [];
 }
 
-/** `"3:9"` → `{start: 3, end: 9}`; `"3"` → `{start: 3, end: 3}`. */
-function parseRangeArg(raw: string | undefined): { start: number; end: number } | undefined {
-  if (!raw) return undefined;
-  const [s, e] = raw.split(":").map(Number);
-  if (!Number.isFinite(s)) return undefined;
-  return { start: s, end: Number.isFinite(e) ? e : s };
+const INVALID_RANGE_RECOVERY = "Pass range as N or N:M with positive integers.";
+
+/**
+ * Validate an MCP `range` with the CLI's parser (#254).
+ *
+ * Returns the parsed range (or `undefined` when the parameter is omitted, which
+ * still means the whole file) or the parser's error. Callers must return the
+ * error before building an edit: the previous MCP-local parser treated malformed
+ * input as "no range" and silently replaced the whole file.
+ */
+function parseOptionalRange(
+  args: Record<string, unknown>
+): { range: { start: number; end: number } | undefined } | { error: string } {
+  const raw = str(args, "range");
+  if (raw === undefined) return { range: undefined };
+  const parsed = parseRange(raw);
+  if ("error" in parsed) return { error: parsed.error };
+  return parsed;
+}
+
+/** The MCP error payload for a malformed `range`; `findFailure` surfaces it. */
+function invalidRange(message: string) {
+  return {
+    success: false,
+    errorCode: "INVALID_ARGUMENT",
+    message,
+    recovery: INVALID_RANGE_RECOVERY,
+  };
 }
 
 /** Provenance parameters every mutating operation accepts. */
@@ -280,11 +303,15 @@ export const OPERATIONS: Operation[] = [
       ...PROVENANCE_PARAMS,
     ],
     mutates: true,
-    handler: editHandler("replace-hash", "hash", (a) => ({
-      oldHash: str(a, "oldHash"),
-      newContent: str(a, "newContent"),
-      range: parseRangeArg(str(a, "range")),
-    })),
+    handler: async (a) => {
+      const parsed = parseOptionalRange(a);
+      if ("error" in parsed) return invalidRange(parsed.error);
+      return editHandler("replace-hash", "hash", (args) => ({
+        oldHash: str(args, "oldHash"),
+        newContent: str(args, "newContent"),
+        range: parsed.range,
+      }))(a);
+    },
   },
   {
     name: "replace_content",
@@ -471,15 +498,17 @@ export const OPERATIONS: Operation[] = [
       PREVIEW_PARAM,
     ],
     mutates: true,
-    handler: async (a) =>
-      routeEdit({
+    handler: async (a) => {
+      const parsed = parseOptionalRange(a);
+      if ("error" in parsed) return invalidRange(parsed.error);
+      return routeEdit({
         filePath: str(a, "file")!,
         operation: str(a, "operation")!,
         method: str(a, "method"),
         oldHash: str(a, "oldHash"),
         newContent: str(a, "newContent"),
         oldContent: str(a, "oldContent"),
-        range: parseRangeArg(str(a, "range")),
+        range: parsed.range,
         oldName: str(a, "oldName"),
         newName: str(a, "newName"),
         symbolName: str(a, "symbol"),
@@ -491,7 +520,8 @@ export const OPERATIONS: Operation[] = [
         actor: str(a, "actor"),
         taskId: str(a, "taskId"),
         reason: str(a, "reason"),
-      } as Parameters<typeof routeEdit>[0]),
+      } as Parameters<typeof routeEdit>[0]);
+    },
   },
   {
     name: "verify_changes",
