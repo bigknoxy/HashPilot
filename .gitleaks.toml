@@ -25,6 +25,8 @@ paths = [
   # (xoxb-1...ghij, AIzaSy...stuv) and synthetic key fixtures as
   # redacted-output placeholders. Not real credentials.
   '''tests/redact\.test\.ts''',
+  # B92 telemetry hot-path tests use synthetic token shapes as redaction fixtures.
+  '''tests/telemetry-hotpath\.test\.ts''',
   # joshbot: empty token-string placeholders in the install/config docs.
   '''docs/INSTALL\.md''',
   # joshbot: redaction-fixture strings in *_test.go and other docs that
