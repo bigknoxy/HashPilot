@@ -15,6 +15,8 @@
 import { describe, test, expect, beforeAll } from "bun:test";
 import { join } from "path";
 import { OPERATIONS, inputSchemaFor } from "../src/core/operations";
+import { parseRange as cliParseRange } from "../src/commands/shared";
+import { parseRange as coreParseRange } from "../src/core/cli-args";
 
 const REPO = join(import.meta.dir, "..");
 
@@ -128,6 +130,13 @@ describe("registry ↔ CLI parity", () => {
     const toolNames = new Set(OPERATIONS.map((o) => o.name));
     for (const r of routed) {
       expect(toolNames.has(r.replace(/-/g, "_"))).toBe(true);
+    }
+  });
+
+  test("CLI and MCP share one range parser (#254)", () => {
+    expect(cliParseRange).toBe(coreParseRange);
+    for (const input of ["3", "3:5", " 3:5 ", "nope", "3:", "0", "5:2", "", "-1", "1:2:3"]) {
+      expect(coreParseRange(input)).toEqual(cliParseRange(input));
     }
   });
 });
