@@ -1,4 +1,4 @@
-import { mkdirSync, appendFileSync, readFileSync, existsSync, writeFileSync, renameSync, unlinkSync, statSync, readdirSync, chmodSync } from "fs";
+import { mkdirSync, appendFileSync, readFileSync, existsSync, writeFileSync, renameSync, unlinkSync, statSync, readdirSync, chmodSync, type Stats } from "fs";
 import { join } from "path";
 import type { TelemetryConfig } from "./config";
 import { redactEvent } from "./redact";
@@ -224,21 +224,45 @@ export function setSessionId(id: string): void {
 
 // --- File helpers ---
 
-function ensureLogDir(): void {
+/** One metadata lookup, treating a missing path as null instead of pairing
+ * `existsSync` with `statSync` (two syscalls for one fact). */
+function statOrNull(path: string): Stats | null {
+  try {
+    return statSync(path);
+  } catch {
+    return null;
+  }
+}
+
+// Directories whose permissions have already been narrowed in this process,
+// keyed by the resolved log directory so changing HOME is still honored.
+const tightenedLogDirs = new Set<string>();
+
+function ensureLogDir(dir: string): void {
   // 0700/0600: the log can contain file paths, edit reasons, and (when
   // provenance.captureDiffs is on) source lines. Other users on the box have
   // no business reading it.
-  if (!existsSync(logDir())) mkdirSync(logDir(), { recursive: true, mode: 0o700 });
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
 }
 
 /**
  * Narrow permissions on a log dir/file created by an older version, which used
  * the process umask. The `mode` options above only apply at creation time.
+ * The directory is checked once per resolved path; the log file's mode comes
+ * from the stat the caller already performed.
  */
-function tightenLogPermissions(): void {
+function tightenLogPermissions(dir: string, file: string, logStat: Stats | null): void {
+  if (!tightenedLogDirs.has(dir)) {
+    try {
+      const dirStat = statOrNull(dir);
+      if (dirStat) {
+        if ((dirStat.mode & 0o077) !== 0) chmodSync(dir, 0o700);
+        tightenedLogDirs.add(dir);
+      }
+    } catch {}
+  }
   try {
-    if ((statSync(logDir()).mode & 0o077) !== 0) chmodSync(logDir(), 0o700);
-    if (existsSync(logFile()) && (statSync(logFile()).mode & 0o077) !== 0) chmodSync(logFile(), 0o600);
+    if (logStat && (logStat.mode & 0o077) !== 0) chmodSync(file, 0o600);
   } catch {}
 }
 
@@ -255,20 +279,18 @@ function parseRotatedDate(filename: string): string | null {
   return match ? match[1] : null;
 }
 
-function maybeRotate(): void {
-  if (!existsSync(logFile())) return;
-  const stat = statSync(logFile());
-  if (stat.size < MAX_FILE_SIZE) return;
+function maybeRotate(dir: string, file: string, logStat: Stats | null): void {
+  if (!logStat || logStat.size < MAX_FILE_SIZE) return;
 
   const date = new Date().toISOString().split("T")[0];
-  let rotatedPath = join(logDir(), `telemetry-${date}.jsonl`);
+  let rotatedPath = join(dir, `telemetry-${date}.jsonl`);
   let counter = 1;
   while (existsSync(rotatedPath)) {
     counter++;
-    rotatedPath = join(logDir(), `telemetry-${date}-${counter}.jsonl`);
+    rotatedPath = join(dir, `telemetry-${date}-${counter}.jsonl`);
   }
 
-  renameSync(logFile(), rotatedPath);
+  renameSync(file, rotatedPath);
 
   // Enforce max rotated files
   const files = rotatedFiles();
@@ -391,15 +413,14 @@ const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
  * must not run per write: a marker file gates it to once a day, and the cost on
  * every other invocation is a single `statSync` (#50).
  */
-function maybeAutoPrune(): void {
+function maybeAutoPrune(dir: string): void {
   try {
-    if (existsSync(pruneMarker())) {
-      const age = Date.now() - statSync(pruneMarker()).mtimeMs;
-      if (age < PRUNE_INTERVAL_MS) return;
-    }
+    const marker = join(dir, ".last-prune");
+    const markerStat = statOrNull(marker);
+    if (markerStat && Date.now() - markerStat.mtimeMs < PRUNE_INTERVAL_MS) return;
     // Touch first: a prune that throws must not re-run on every subsequent
     // write, and losing one day of retention beats a hot loop over the log.
-    writeFileSync(pruneMarker(), new Date().toISOString(), { mode: 0o600 });
+    writeFileSync(marker, new Date().toISOString(), { mode: 0o600 });
     pruneEvents();
   } catch {}
 }
@@ -409,16 +430,27 @@ function maybeAutoPrune(): void {
 export function recordEvent(event: Omit<TelemetryEvent, "timestamp" | "sessionId">): void {
   if (!sessionEnabled) return;
   try {
-    ensureLogDir();
-    tightenLogPermissions();
-    maybeRotate();
-    maybeAutoPrune();
+    const dir = logDir();
+    const file = logFile();
+    // In steady state this single stat proves both that the directory exists
+    // and the log's current size/mode, replacing the repeated exists/stat
+    // pairs the helpers used to perform.
+    const logStat = statOrNull(file);
+    if (!logStat) {
+      // First event, or the log/dir was removed: retry directory creation and
+      // permission checks rather than trusting stale per-directory state.
+      tightenedLogDirs.delete(dir);
+      ensureLogDir(dir);
+    }
+    tightenLogPermissions(dir, file, logStat);
+    maybeRotate(dir, file, logStat);
+    maybeAutoPrune(dir);
     const entry: TelemetryEvent = redactEvent({
       ...event,
       timestamp: new Date().toISOString(),
       sessionId,
     });
-    appendFileSync(logFile(), JSON.stringify(capRecord(entry)) + "\n", { mode: 0o600 });
+    appendFileSync(file, JSON.stringify(capRecord(entry)) + "\n", { mode: 0o600 });
     recordedEventCount++;
   } catch {}
 }

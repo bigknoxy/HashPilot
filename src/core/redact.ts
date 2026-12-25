@@ -51,8 +51,34 @@ const RULES: Rule[] = [
   },
 ];
 
+/**
+ * Single-pass superset trigger for every rule in RULES. If this does not
+ * match, no rule can match, so ordinary strings skip all 13 replacements. A
+ * false positive only means falling through to the full rule loop; a false
+ * negative would be a security bug, so this intentionally over-matches
+ * (case-insensitive, no word-boundary tightening beyond the rule shapes).
+ */
+const TRIGGER_RE = new RegExp(
+  [
+    "(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA)",
+    "aws_secret_access_key\\s*[:=]",
+    "\\bsk-(?:ant-)?[A-Za-z0-9_-]{16,}",
+    "\\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{16,}",
+    "\\bxox[abprs]-[A-Za-z0-9-]{10,}",
+    "\\bAIza[0-9A-Za-z_-]{35}",
+    "\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}",
+    "-----BEGIN [A-Z ]*PRIVATE KEY-----",
+    "authorization\\s*[:=]\\s*[\"']?(?:bearer|basic|token)\\s+",
+    "://[^\\s:@/]+:[^\\s@/]+@",
+    "(?:secret|token|password|passwd|api[_-]?key|access[_-]?key|credential)[A-Za-z0-9_.-]*\\s*[:=]\\s*[\"']?[^\\s\"',;)}]{6,}",
+    "(?:account|primary|master|auth|private|subscription|storage|encryption|client)[_-]?key[\"']?\\s*[:=]\\s*[\"']?[^\\s\"',;)}]{20,}",
+  ].join("|"),
+  "i"
+);
+
 /** Redact every known secret shape in a string. Returns the input unchanged when nothing matches. */
 export function redactSecrets(input: string): string {
+  if (!TRIGGER_RE.test(input)) return input;
   let out = input;
   for (const rule of RULES) out = out.replace(rule.pattern, rule.replacement);
   return out;
