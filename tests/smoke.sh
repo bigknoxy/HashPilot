@@ -191,6 +191,35 @@ else
 fi
 rm -rf "$SCRATCH3"
 
+# ── 0d. Branch tarball self-check (never @latest) ────────────────────────
+# #202: the npm-path scenario above installs the *published* package, so on an
+# unpublished branch it validates the previous release and can pass while the
+# branch's own install is broken. This section packs the current tree, installs
+# that tarball into a scratch prefix, and asserts the installed version equals
+# this branch's version. A mismatch is a hard failure — never a silent pass.
+echo "--- Branch tarball self-check (packs this branch, not @latest) ---"
+
+TARBALL_DIR=$(mktemp -d)
+TARBALL=$(cd "$REPO_ROOT" && npm pack --pack-destination "$TARBALL_DIR" 2>/dev/null | tail -1)
+if [ -z "$TARBALL" ] || [ ! -f "$TARBALL_DIR/$TARBALL" ]; then
+  fail "could not pack this branch's tarball (npm pack produced no tarball)"
+else
+  TAR_INSTALL_DIR=$(mktemp -d)
+  if npm install --prefix "$TAR_INSTALL_DIR" "$TARBALL_DIR/$TARBALL" >/tmp/hashpilot-smoke-tarball-install.log 2>&1; then
+    # shellcheck source=tests/lib/install-version-guard.sh
+    . "$REPO_ROOT/tests/lib/install-version-guard.sh"
+    if assert_installed_version_matches "$TAR_INSTALL_DIR/node_modules/@bigknoxy/hashpilot" "$PKG_VERSION"; then
+      ok "branch tarball installs and reports the branch version ($PKG_VERSION)"
+    else
+      fail "branch tarball installed a different version than this branch — refusing to validate the wrong release (see /tmp/hashpilot-smoke-tarball-install.log)"
+    fi
+  else
+    fail "branch tarball install failed: $(tail -3 /tmp/hashpilot-smoke-tarball-install.log | tr '\n' ' ')"
+  fi
+  rm -rf "$TAR_INSTALL_DIR"
+fi
+rm -rf "$TARBALL_DIR"
+
 # ── 1. Language detection ──────────────────────────────────────────────
 echo "--- Language detection ---"
 
