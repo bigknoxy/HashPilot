@@ -60,6 +60,7 @@ Correctness of the edit engine itself, plus the output contract everything downs
 | [#20](../../issues/20) | B17 — Concurrent JSONL writes corrupt telemetry; corruption swallowed | 43 | P1 | reported | correctness · ✅ done |
 | [#160](../../issues/160) | B59 — Revert accounting skipped when snapshot pass fails for all files but a later step still writes | 42 | P1 | reported | correctness |
 | [#250](../../issues/250) | B95 — Snapshot index has no inter-process lock and silently drops malformed lines | 42 | P1 | verified | correctness · concurrency |
+
 ## Sprint 3 — Parity
 
 Catching up to what competitors already ship: MCP distribution, interactivity, published numbers, and the encoding/diff fidelity the marketing claim rests on.
@@ -109,6 +110,7 @@ Catching up to what competitors already ship: MCP distribution, interactivity, p
 | [#162](../../issues/162) | B61 — Hash-route read failures throw out of `routeEdit` instead of recording a failed result | 29 | P2 | reported | correctness |
 | [#171](../../issues/171) | B70 — Workflows use custom GH_TOKEN secret instead of default scoped GITHUB_TOKEN | 29 | P2 | reported | ops · security |
 | [#165](../../issues/165) | B64 — Lock reclaim trusts bare PID liveness, vulnerable to PID reuse after a crash | 28 | P2 | reported | correctness |
+
 **Sequencing:** B21's operation registry subsumes [#48](../../issues/48) (B46, `cli.ts` duplication) — do not fix the duplication separately. B55 (#96) flips `npmPublish` and ships the package with today's Bun-shim `bin`; it does **not** wait on B34 (#35), which owes a Bun-free runtime. [#81](../../issues/81) (publishing `hashpilot-mcp`) no longer waits on #25 — #25 shipped as the `hashpilot mcp --stdio` subcommand of the main package, not the standalone `hashpilot-mcp` package #81's acceptance criteria describe. The live blocker for #81 is now [#96](../../issues/96) (scoped npm distribution), per the reconciliation comment already posted on #81. #81 also needs its acceptance criteria rewritten to match what actually shipped (a subcommand, not a separate package) before further MCP-distribution work proceeds.
 
 ## Sprint 4 — Differentiation
