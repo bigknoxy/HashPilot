@@ -27,7 +27,13 @@ const RULES: Rule[] = [
   { name: "slack-token", pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g, replacement: REDACTED },
   { name: "google-api-key", pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g, replacement: REDACTED },
   { name: "jwt", pattern: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, replacement: REDACTED },
-  { name: "private-key-block", pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, replacement: `-----BEGIN PRIVATE KEY-----${REDACTED}-----END PRIVATE KEY-----` },
+  // #173/B72 (npm/Stripe): format-distinctive credentials that show up as bare
+  // literals with no adjacent secret-*named* assignment. The exact 36-char npm
+  // length and the required "live" infix keep npm_config_*, npm run, and
+  // sk_test_/pk_test_ clear.
+  { name: "npm-automation-token", pattern: /\bnpm_[A-Za-z0-9]{36}\b/g, replacement: REDACTED },
+  { name: "stripe-live-key", pattern: /\b[sp]k_live_[A-Za-z0-9_]{16,}\b/g, replacement: REDACTED },
+  { name: "private-key-block", pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, replacement: `[REDACTED PRIVATE KEY]` },
   { name: "authorization-header", pattern: /\b(authorization\s*[:=]\s*["']?)(?:bearer|basic|token)\s+\S+/gi, replacement: `$1${REDACTED}` },
   { name: "connection-string-password", pattern: /(\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:)[^\s@/]+(@)/gi, replacement: `$1${REDACTED}$2` },
   // Assignments whose *name* implies a secret. Deliberately last: the value is

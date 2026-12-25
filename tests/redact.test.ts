@@ -106,6 +106,42 @@ describe("redactSecrets", () => {
   });
 });
 
+describe("bare npm/Stripe tokens (#173/B72)", () => {
+  // Synthetic fixtures built from a low-entropy charset so CI secret scanners
+  // do not treat them as real credentials; the token shapes are what matter.
+  const npmToken = `npm_${Array.from({ length: 36 }, (_, i) => "0123456789abcdef"[i % 16]).join("")}`;
+  const stripeLive = "sk_live_abcdefghijklmnopqrstuv";
+  const stripePublishable = "pk_live_abcdefghijklmnopqrstuv";
+
+  test("redacts a bare npm automation token with no adjacent secret-named variable", () => {
+    const line = `curl -u ${npmToken} https://registry.npmjs.org/-/npm/left-pad`;
+    const out = redactSecrets(line);
+    expect(out).not.toContain(npmToken);
+    expect(out).toContain("[REDACTED]");
+    expect(out).toContain("registry.npmjs.org");
+  });
+
+  test("redacts bare Stripe live secret and publishable keys", () => {
+    const out = redactSecrets(`using stripe key ${stripeLive} and ${stripePublishable}`);
+    expect(out).not.toContain(stripeLive);
+    expect(out).not.toContain(stripePublishable);
+    expect(out).toContain("[REDACTED]");
+  });
+
+  test("does not redact npm config vars, npm scripts, or Stripe test keys", () => {
+    for (const line of [
+      "npm_config_userconfig=/home/runner/.npmrc",
+      "npm_package_version=1.2.3",
+      "npm run build",
+      "const stripeMode = 'test'",
+      "sk_test_abcdefghijklmnopqrstuv",
+      "pk_test_abcdefghijklmnopqrstuv",
+    ]) {
+      expect(redactSecrets(line)).toBe(line);
+    }
+  });
+});
+
 describe("isSensitiveFile", () => {
   const sensitive = [".env", ".env.local", "server.pem", "tls.key", "id_rsa", "id_ed25519.pub",
     "credentials", ".npmrc", ".netrc", "cert.p12", "secrets.yaml"];
