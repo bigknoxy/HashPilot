@@ -88,7 +88,7 @@ describe("mapWithConcurrency", () => {
     ).rejects.toThrow("boom");
     // The first worker stops launching new items; the other started item
     // settles before the rejection propagates so callers can release locks.
-    expect(finished).toBeGreaterThanOrEqual(0);
+    expect(finished).toBe(1);
   });
 });
 

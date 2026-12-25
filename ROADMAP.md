@@ -49,7 +49,7 @@ Correctness of the edit engine itself, plus the output contract everything downs
 | [#17](../../issues/17) | B14 — Rollback is best-effort and reports `reverted: true` regardless | 50 | P1 | verified | correctness · ✅ done |
 | [#22](../../issues/22) | B19 — `verify-changes` executes arbitrary target-repo-chosen binaries | 50 | P1 | reported | security · ✅ done |
 | [#24](../../issues/24) | B32 — Verification runs the whole unscoped suite and can revert good work | 50 | P2 | verified | correctness · ✅ done (#84) |
-| [#253](../../issues/253) | B98 — `diff apply` and `intent` plan steps still bypass the advisory lock and CAS | 50 | P1 | verified | correctness · data-loss |
+| [#253](../../issues/253) | B98 — `diff apply` and `intent` plan steps still bypass the advisory lock and CAS | 50 | P1 | verified | correctness · data-loss · ✅ done |
 | [#14](../../issues/14) | B9 — `rename-symbol` has no scope analysis | 49 | P1 | verified | correctness · ✅ done (#88) |
 | [#19](../../issues/19) | B16 — `--json` permanently on; no human output mode | 49 | P1 | verified | cli · ✅ done (#92) |
 | [#15](../../issues/15) | B10 — `intent` reference resolution is regex text matching, skips call sites | 47 | P1 | verified | correctness · ✅ done (#91) |
@@ -59,7 +59,7 @@ Correctness of the edit engine itself, plus the output contract everything downs
 | [#56](../../issues/56) | B51 — Output contract mixes bare arrays and objects | 44 | P2 | verified | cli · ✅ shipped |
 | [#20](../../issues/20) | B17 — Concurrent JSONL writes corrupt telemetry; corruption swallowed | 43 | P1 | reported | correctness · ✅ done |
 | [#160](../../issues/160) | B59 — Revert accounting skipped when snapshot pass fails for all files but a later step still writes | 42 | P1 | reported | correctness |
-| [#250](../../issues/250) | B95 — Snapshot index has no inter-process lock and silently drops malformed lines | 42 | P1 | verified | correctness · concurrency |
+| [#250](../../issues/250) | B95 — Snapshot index has no inter-process lock and silently drops malformed lines | 42 | P1 | verified | correctness · concurrency · ✅ done |
 
 ## Sprint 3 — Parity
 
@@ -82,7 +82,7 @@ Catching up to what competitors already ship: MCP distribution, interactivity, p
 | [#27](../../issues/27) | B24 — Interactive mode as a rendering layer over the existing flags | 46 | P2 | verified | cli |
 | [#29](../../issues/29) | B26 — `--yes` and `--dry-run` on destructive operations | 46 | P2 | verified | cli |
 | [#156](../../issues/156) | Published npm `hashpilot@0.1.0` self-reports as `0.2.0-optimized` at runtime | 46 | P2 | reported | correctness |
-| [#254](../../issues/254) | B99 — MCP `parseRangeArg` silently ignores malformed range strings | 46 | P2 | verified | correctness · cli |
+| [#254](../../issues/254) | B99 — MCP `parseRangeArg` silently ignores malformed range strings | 46 | P2 | verified | correctness · cli · ✅ done |
 | [#31](../../issues/31) | B28 — Property test: `apply(diff(A,B)) === B` | 45 | P2 | reported | testing |
 | [#141](../../issues/141) | `verify-changes` reports `overall: pass` when zero checks ran | 45 | P2 | reported | correctness |
 | [#237](../../issues/237) | B82 — `loadConfig()` runs three times per edit; duplicate warnings; provenance cache stale | 44 | P2 | verified | correctness · cli · ✅ done |
@@ -91,13 +91,14 @@ Catching up to what competitors already ship: MCP distribution, interactivity, p
 | [#32](../../issues/32) | B29 — Deleted line starting with `--` breaks unified-diff parsing | 42 | P2 | reported | correctness |
 | [#163](../../issues/163) | B62 — `add-import` dedup uses unanchored substring match, false-refuses distinct Python/Rust imports | 42 | P2 | verified | correctness |
 | [#184](../../issues/184) | B78 — Branch protection's required status checks (Test, ShellCheck) don't match any real CI job | 42 | P2 | verified | security · ops |
-| [#246](../../issues/246) | B91 — `grep-many` per-line sort/regex, per-file `maxResults`, buffered stdout | 42 | P2 | verified | performance · correctness |
+| [#246](../../issues/246) | B91 — `grep-many` per-line sort/regex, per-file `maxResults`, buffered stdout | 42 | P2 | verified | performance · correctness · ✅ done |
 | [#240](../../issues/240) | B85 — Hash route re-reads after `replaceHash` on dry-run/failure and can throw | 41 | P2 | verified | correctness · performance · ✅ done |
 | [#242](../../issues/242) | B87 — `decodeText` regex-scans/allocates for plain LF files | 41 | P2 | verified | performance · ✅ done |
-| [#251](../../issues/251) | B96 — `readMany`/`editMany` fan out an unbounded `Promise.all` | 41 | P2 | verified | performance · memory |
-| [#239](../../issues/239) | B84 — AST gated ops parse source three times; recursive tree walks overflow stack | 40 | P2 | verified | performance · correctness |
+| [#251](../../issues/251) | B96 — `readMany`/`editMany` fan out an unbounded `Promise.all` | 41 | P2 | verified | performance · memory · ✅ done |
+| [#239](../../issues/239) | B84 — AST gated ops parse source three times; recursive tree walks overflow stack | 40 | P2 | verified | performance · correctness · ✅ done |
 | [#241](../../issues/241) | B86 — `generateUnifiedDiff` allocates an O(n×m) LCS matrix and blows up on large files | 40 | P2 | verified | performance · ✅ done |
-| [#249](../../issues/249) | B94 — `assertWritable` resolves hard-deny paths/root through symlinks on every write | 39 | P2 | verified | performance · security |
+| [#255](../../issues/255) | B100 — Add `hashpilot skill install` for project/global agent skill install | 40 | P2 | verified | cli · strategy · ✅ done |
+| [#249](../../issues/249) | B94 — `assertWritable` resolves hard-deny paths/root through symlinks on every write | 39 | P2 | verified | performance · security · ✅ done |
 | [#59](../../issues/59) | B52 — Telemetry reads report corruption and I/O failure as an empty log ✅ shipped in [#61](../../pull/61) | 38 | P2 | verified | ops |
 | [#248](../../issues/248) | B93 — `verifyChanges` reads every target file twice when `revertOnFailure` is set | 38 | P2 | verified | performance · ✅ done |
 | [#252](../../issues/252) | B97 — CLI validation gaps accept NaN/invalid `--range`, `--engine`, `--older-than`, `--timeout` | 38 | P2 | verified | cli · ✅ done |
@@ -110,7 +111,6 @@ Catching up to what competitors already ship: MCP distribution, interactivity, p
 | [#162](../../issues/162) | B61 — Hash-route read failures throw out of `routeEdit` instead of recording a failed result | 29 | P2 | reported | correctness |
 | [#171](../../issues/171) | B70 — Workflows use custom GH_TOKEN secret instead of default scoped GITHUB_TOKEN | 29 | P2 | reported | ops · security |
 | [#165](../../issues/165) | B64 — Lock reclaim trusts bare PID liveness, vulnerable to PID reuse after a crash | 28 | P2 | reported | correctness |
-
 **Sequencing:** B21's operation registry subsumes [#48](../../issues/48) (B46, `cli.ts` duplication) — do not fix the duplication separately. B55 (#96) flips `npmPublish` and ships the package with today's Bun-shim `bin`; it does **not** wait on B34 (#35), which owes a Bun-free runtime. [#81](../../issues/81) (publishing `hashpilot-mcp`) no longer waits on #25 — #25 shipped as the `hashpilot mcp --stdio` subcommand of the main package, not the standalone `hashpilot-mcp` package #81's acceptance criteria describe. The live blocker for #81 is now [#96](../../issues/96) (scoped npm distribution), per the reconciliation comment already posted on #81. #81 also needs its acceptance criteria rewritten to match what actually shipped (a subcommand, not a separate package) before further MCP-distribution work proceeds.
 
 ## Sprint 4 — Differentiation
@@ -142,7 +142,7 @@ Catching up to what competitors already ship: MCP distribution, interactivity, p
 | [#43](../../issues/43) | B41 — `intent` parses every repo file twice, serially, per invocation | 36 | P3 | performance |
 | [#47](../../issues/47) | B45 — Add `--quiet`/`--verbose`/`--no-color`; respect `NO_COLOR` | 36 | P3 | cli · ✅ done |
 | [#244](../../issues/244) | B89 — `atomicWrite` calls `cleanOrphanTempFiles`/`readdirSync` on every write | 36 | P3 | performance · ✅ done |
-| [#247](../../issues/247) | B92 — Telemetry `recordEvent` does redundant per-event stats and 13 full-string redactions | 34 | P3 | performance |
+| [#247](../../issues/247) | B92 — Telemetry `recordEvent` does redundant per-event stats and 13 full-string redactions | 34 | P3 | performance · ✅ done |
 | [#51](../../issues/51) | B49 — Long tail: seven small correctness and hygiene defects | 30 | P3 | correctness · ✅ done |
 | [#166](../../issues/166) | B65 — `linesChanged` double-counts appended/removed lines in hash-edit metrics | 29 | P3 | correctness |
 | [#133](../../issues/133) | Text renderers for `ast capabilities` and `read-many` emit placeholder output | 27 | P3 | cli |

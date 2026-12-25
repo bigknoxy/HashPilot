@@ -52,8 +52,9 @@ AST:
 - `hashpilot ast insert-after <file> <symbol> <content>`
 
 Hash-anchored:
-- `hashpilot replace-hash <file> <old-hash> <new-content> --range N:M`
-  (1-indexed, both ends inclusive; `@file` reads the new content from a file)
+- `hashpilot replace-hash <file> <old-hash> <new-content> [--range N:M]`
+  (range is 1-indexed, both ends inclusive; omit it for the whole file;
+  `@file` reads the new content from a file)
 
 Routed and batched:
 - `hashpilot route-edit <file> <operation> --old-name a --new-name b`

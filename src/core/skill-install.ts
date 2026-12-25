@@ -160,7 +160,19 @@ export function installSkill(options: SkillInstallOptions): SkillInstallResult {
       targets.push({ agent, path, action: dryRun ? "would-create" : "created" });
       continue;
     }
-    const existing = readFileSync(path, "utf8");
+    let existing: string;
+    try {
+      existing = readFileSync(path, "utf8");
+    } catch (e: any) {
+      return {
+        ...base,
+        success: false,
+        errorCode: ErrorCode.WRITE_FAILED,
+        message: `Cannot read existing skill path ${path}: ${e?.message ?? e}`,
+        recovery: `Remove or fix ${path}, then retry.`,
+        targets: [],
+      };
+    }
     if (existing === content) {
       targets.push({ agent, path, action: "unchanged" });
     } else if (dryRun) {

@@ -2,7 +2,7 @@ import { routeEdit, RouterResult, type EditRoute } from "./router";
 import { recordEvent, ErrorCode } from "./telemetry";
 import type { RoutePolicy } from "./config";
 import { acquireSortedLocks, LOCK_TIMEOUT_MS } from "./locking";
-import { mapWithConcurrency } from "./utils";
+import { mapWithConcurrency, DEFAULT_CONCURRENCY } from "./utils";
 
 export interface BatchParams {
   files: string[];
@@ -125,7 +125,7 @@ export async function editMany(params: BatchParams, opts?: BatchEditOptions): Pr
   try {
     const results = await mapWithConcurrency(
       uniqueFiles,
-      opts?.concurrency ?? 8,
+      opts?.concurrency ?? DEFAULT_CONCURRENCY,
       (f) => editOne(f, params, true),
     );
 

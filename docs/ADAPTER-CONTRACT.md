@@ -619,6 +619,12 @@ landed, and `offset` is the difference. `fuzzyPlacements` is the subset with a n
 If the hunk context matches more than once inside the `--fuzzy` window, the patch is
 refused (`success: false`, no write) with a message naming every candidate line.
 
+A non-dry-run `diff apply` takes the per-file advisory lock across read → patch →
+CAS → write. Contended locks fail with `errorCode: "LOCK_TIMEOUT"` (exit 3); a file
+changed by another writer between the read and the write fails with
+`errorCode: "STALE_ANCHOR"` (exit 3), `stale: true`, and leaves the external bytes
+untouched. `--dry-run` never takes the lock or writes.
+
 ---
 
 ### verify-changes

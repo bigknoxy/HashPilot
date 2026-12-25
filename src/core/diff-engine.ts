@@ -417,8 +417,9 @@ export async function applyPatch(
       try {
         current = (await readDecoded(filePath)).text;
       } catch (e: any) {
+        const { newSource: _discarded, ...rest } = result;
         return {
-          ...result,
+          ...rest,
           success: false,
           message: `CAS failed for ${filePath}: file could not be re-read (${e?.message ?? e})`,
           errorCode: ErrorCode.STALE_ANCHOR,
@@ -427,8 +428,9 @@ export async function applyPatch(
         };
       }
       if (computeHash(current) !== casHash) {
+        const { newSource: _discarded, ...rest } = result;
         return {
-          ...result,
+          ...rest,
           success: false,
           message: `CAS failed for ${filePath}: file changed while editing`,
           errorCode: ErrorCode.STALE_ANCHOR,

@@ -1,6 +1,6 @@
 import { createHash } from "crypto";
 import { readDecoded } from "./encoding";
-import { mapWithConcurrency } from "./utils";
+import { mapWithConcurrency, DEFAULT_CONCURRENCY } from "./utils";
 
 export interface ReadResult {
   path: string;
@@ -34,7 +34,7 @@ export async function readMany(
   files: string[],
   options: { concurrency?: number } = {},
 ): Promise<ReadResult[]> {
-  return mapWithConcurrency(files, options.concurrency ?? 8, async (p) => {
+  return mapWithConcurrency(files, options.concurrency ?? DEFAULT_CONCURRENCY, async (p) => {
     try {
       const { text: content } = await readDecoded(p);
       return {

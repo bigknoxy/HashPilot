@@ -75,7 +75,7 @@ highest-frequency operations.
 - One module per group, each exporting `register(program: Command): void`: `read`, `hash`, `ast`, `edit`, `intent`, `diff`, `verify`, `telemetry`, `provenance`, `mcp`, `maintenance`, `route`.
 - Every command wraps its action in `recordEvent({...})` for telemetry.
 - `shared.ts` holds the flag blocks that were previously copy-pasted across commands: `withProvenance` (`--actor`/`--task-id`/`--reason`, nine commands), `withEditFlags` (the routed-edit block shared by `route-edit` and `batch`), `withPreview` (`--dry-run`/`--include-source`), plus `parseRange` and `parseIntFlag`. Helpers **wrap** a Commander chain rather than being chained onto it, and append their options last so `--help` order is unchanged.
-- Subcommands: `read-many`, `read-hash`, `replace-hash`, `grep-many`, `symbol-lookup-many`, `ast *`, `diff *`, `route-edit`, `batch`, `intent`, `verify-changes`, `telemetry *`, `provenance *`, `changesets`, `undo`, `mcp`, `doctor`, `config`, `upgrade`, `uninstall`, `route`
+- Subcommands: `read-many`, `read-hash`, `replace-hash`, `grep-many`, `symbol-lookup-many`, `ast *`, `diff *`, `route-edit`, `batch`, `intent`, `verify-changes`, `telemetry *`, `provenance *`, `changesets`, `undo`, `mcp`, `skill install|add`, `doctor`, `config`, `upgrade`, `uninstall`, `route`
 
 #### `src/core/resolve-content.ts` — CLI Content Arguments
 - `resolveContent(val)`: `@path` reads the file, anything else is literal. An explicit empty string is a deletion, so only `undefined` short-circuits ([#40](../../issues/40)). Single definition, shared by `route-edit` and `batch`.
@@ -126,6 +126,8 @@ highest-frequency operations.
   - `insertBefore(file, symbolName, content)` — insert content before symbol
   - `insertAfter(file, symbolName, content)` — insert content after symbol
 - Per-language configs for import formatting and grouped import handling
+- Every tree walk is iterative (explicit work stack), so 50k-deep valid trees do
+  not overflow the call stack; `tests/ast-deep-tree.test.ts` pins this.
 - Returns `{ success, symbolFound, edits: SyntaxEdits[], error? }`
 
 #### `src/hash-edit.ts` — SHA-256 Anchored Content Replacement
@@ -184,6 +186,10 @@ highest-frequency operations.
   The full text stays available behind `--include-source` / `includeSource: true`
   ([#98](../../issues/98))
 - Duplicate detection: if oldContent matches multiple locations, fails with disambiguation hints
+- `applyPatch` (non-dry-run) holds the advisory lock and performs the same CAS
+  re-read before `safeWrite` as the other edit routes; CAS/lock failures add
+  `errorCode`, `stale: true`, and `recovery` to `PatchResult` and omit the
+  discarded `newSource`.
 - Fallback route for unsupported languages and operations
 - Covered by property tests (`tests/diff-property.test.ts`): `apply(diff(A,B)) === B` over a
   generated alphabet containing every reserved unified-diff token, plus empty and
@@ -191,12 +197,15 @@ highest-frequency operations.
   astral-plane characters. Seeded for CI reproducibility; `FC_RANDOM_SEED=1` runs unseeded
 
 #### `src/read.ts` — Batch & Contextual File Reading
-- `readMany(files)`: Batch read files returning content + SHA-256 hashes
+- `readMany(files, { concurrency? })`: Batch read files returning content + SHA-256 hashes
+  through `mapWithConcurrency` (default cap 8; order preserved; errors per file).
 - `readHash(file, line)`: Read single line with surrounding context + hashes
 - Both return structured JSON for agent consumption
 
 #### `src/grep.ts` — Regex Search
-- `grepMany(pattern, paths)`: System grep wrapper
+- `grepMany(pattern, paths, { maxResults? })`: System grep wrapper that streams
+  stdout line-by-line and kills the child once the global `maxResults` cap is
+  reached; roots are sorted once and the column regex compiled once per call.
 - `symbolLookupMany(paths, names)`: Regex-based symbol definition search
 - Compact, deterministic output
 
@@ -231,6 +240,11 @@ highest-frequency operations.
 #### `src/plan-executor.ts` — Edit Plan Execution
 - Executes `EditPlan` steps through the router
 - Supports: dry-run mode, per-step verify, revert-on-failure
+- Non-dry-run plans acquire sorted advisory locks for all existing impacted files
+  before snapshotting and hold them through verification/rollback. Each step
+  re-reads and compares the file hash (CAS) before `safeWrite`; a concurrent edit
+  fails the step with `STALE_ANCHOR`, never a silent overwrite. Contended locks
+  return `LOCK_TIMEOUT` (exit 3).
 - `executeIntent(intentJSON)`: Top-level entry:
   1. Parse intent JSON
   2. Resolve symbols and references
@@ -292,6 +306,11 @@ highest-frequency operations.
   `/etc`, shell startup files, and HashPilot's own telemetry log. Deny targets are
   themselves realpath-resolved (on macOS `/etc` is a symlink to `/private/etc`).
 - Widened by `allowedRoots` in config or `--allowed-root`; disabled by `--allow-outside-root`.
+- The resolved hard-deny list is cached per `homedir()` and project-root lookups
+  are cached per lexical directory; both caches are invalidated by
+  `configureWriteBoundary`/`resetWriteBoundary`. Target paths are still resolved
+  through symlinks on every call, and lexical+resolved deny checks keep the cache
+  safe if a deny path becomes a symlink later.
 - `safeWrite` is the single write path used by every edit route. It reads the
   target once (encoding + pre-edit snapshot share that read), then writes
   atomically: sibling temp file → `fsync` → `rename` over the target → `fsync`
@@ -459,6 +478,12 @@ sequenceDiagram
   `snapshots` in `.hashpilot.json`. The prune path parses `index.jsonl` once (it
   used to call `readIndex()` and then `listChangeSets()`, which read the whole
   index a second time) and swallows unreadable-index errors as best effort.
+- All index mutations (`recordSnapshot`, `pruneSnapshots`) serialize on
+  `snapshotRoot()/index.lock` with nonce-checked release and stale reclaim;
+  prune rewrites `index.jsonl` atomically via temp + rename. `readIndex()`
+  validates each record and counts skipped malformed lines
+  (`lastSnapshotIndexSkipped()`), which `changesets`/`undo` surface as
+  `SNAPSHOT_INDEX_CORRUPT` warnings on the envelope and stderr.
 
 #### `src/exit-codes.ts` — Agent-Facing Exit Contract
 - Maps `ErrorCode` → process exit code: `0` ok, `1` usage, `2` edit failed,
@@ -485,13 +510,18 @@ sequenceDiagram
 #### `src/redact.ts` — Credential Scrubbing
 - `redactSecrets(text)`: replaces credential shapes (AWS, OpenAI, Anthropic,
   GitHub, Slack, Google, JWT, private-key blocks, auth headers, connection-string
-  passwords, and secret-named assignments) with `[REDACTED]`.
+  passwords, and secret-named assignments) with `[REDACTED]`. A single superset
+  trigger regex short-circuits benign strings so the 13 rule passes do not run
+  on every field.
 - `isSensitiveFile(path)`: basename denylist (`.env*`, `*.pem`, `*.key`, `id_rsa`,
   `credentials`, `.npmrc`, `.netrc`, `secrets.*`) used to suppress diff capture.
 - `redactEvent(event)`: recursive walk applied to every telemetry record.
 
 #### `src/telemetry.ts` — Structured JSONL Logging
-- Logs to `~/.agentic-tools/logs/` (dir `0700`, file `0600`; older logs tightened on write)
+- Logs to `~/.agentic-tools/logs/` (dir `0700`, file `0600`; older logs tightened
+  on write). Steady-state `recordEvent` makes one `stat` for the log file and one
+  for the prune marker; per-home directory permission checks are cached after the
+  first event and reset if the log disappears or `HOME` changes.
 - Kill switch, highest priority first: `--no-telemetry` → `HASHPILOT_TELEMETRY=0`
   → `telemetry.enabled` in config → on
 - Every record passes through `redactEvent` before it is written
@@ -584,6 +614,9 @@ sequenceDiagram
 - Single command: `hashpilot doctor`
 
 #### `src/batch-edit.ts` — Batch Editing
+- `editMany` acquires sorted locks up front, applies edits through
+  `mapWithConcurrency` (default 8; `concurrency` option), and preserves result
+  order and summary counts; `editManySerial` stays sequential.
 - `editMany(operation, files)`: Same edit applied to many files in parallel
 - `editManySerial(operation, files)`: Serial execution for dependent operations
 - Parallel mode uses `Promise.all` for concurrent file processing

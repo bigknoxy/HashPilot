@@ -128,6 +128,7 @@ describe("diff apply lock and CAS (B98)", () => {
       expect(result.success).toBe(false);
       expect(result.errorCode).toBe("STALE_ANCHOR");
       expect(result.stale).toBe(true);
+      expect(result.newSource).toBeUndefined();
       expect(readFileSync(file, "utf8")).toBe("external writer\n");
     } finally { proxy.restore(); }
   });
