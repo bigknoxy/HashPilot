@@ -1,3 +1,10 @@
+## [4.9.1](https://github.com/bigknoxy/HashPilot/compare/v4.9.0...v4.9.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* address 4.9.0 review and dogfooding findings ([9a6547d](https://github.com/bigknoxy/HashPilot/commit/9a6547de22593be74e276a7530ddfde8e5f60fc7)), closes [#243](https://github.com/bigknoxy/HashPilot/issues/243)
+
 # [4.9.0](https://github.com/bigknoxy/HashPilot/compare/v4.8.12...v4.9.0) (2026-12-24)
 
 
