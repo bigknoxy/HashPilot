@@ -80,6 +80,11 @@ highest-frequency operations.
 #### `src/core/resolve-content.ts` — CLI Content Arguments
 - `resolveContent(val)`: `@path` reads the file, anything else is literal. An explicit empty string is a deletion, so only `undefined` short-circuits ([#40](../../issues/40)). Single definition, shared by `route-edit` and `batch`.
 
+#### `src/core/skill-install.ts` — Agent Skill Installer (#255)
+- `hashpilot skill install [--global|-g] [--agent <agent...>] [--force] [--dry-run]` (alias `skill add`) writes the canonical `templates/hashpilot-skill.md` into the enumerated skill paths for Claude (`.claude/skills/hashpilot/SKILL.md` / `~/.claude/skills/hashpilot/SKILL.md`), OpenCode (`.opencode/skills/hashpilot/SKILL.md` / `~/.config/opencode/skills/hashpilot/SKILL.md`), and Pi (`.pi/skills/hashpilot/SKILL.md` / `~/.pi/agent/skills/hashpilot/SKILL.md`).
+- Omitted `--agent` auto-detects existing agent roots in the chosen scope and falls back to `claude`. Identical files report `unchanged`; differing files require `--force` (`SKILL_EXISTS`, exit 1, via `ErrorCode.SKILL_EXISTS`); `--dry-run` plans without writing.
+- Writes bypass `safeWrite` by design because the global Claude target lives under hard-denied `~/.claude`; no caller-supplied target path is accepted.
+
 #### `src/router.ts` — Route Selection & Dispatch
 - `chooseRoute(file, operation)`: Determines AST vs Hash vs Diff based on:
   - File extension and language detection
