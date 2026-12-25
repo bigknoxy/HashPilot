@@ -51,6 +51,7 @@
                 "VERIFY_NO_CHECKS",
                 "AMBIGUOUS_ANCHOR",
                 "READ_FAILED",
+                "SKILL_EXISTS",
                 "UNKNOWN",
                 "INTERNAL_ERROR"
               ]

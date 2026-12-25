@@ -106,6 +106,34 @@ hashpilot doctor
 
 This checks core files, CLI, PATH, config, and all adapter integrations.
 
+### Install the agent skill with the CLI
+
+The installer places the host-specific skills, but any agent or project can also
+install the concise HashPilot skill directly:
+
+```bash
+hashpilot skill install [--global|-g] [--agent <agent...>] [--force] [--dry-run]
+```
+
+- **Scope:** default is the current project (`process.cwd()`); `--global` / `-g`
+  installs under `$HOME`.
+- **Agents:** `claude`, `opencode`, `pi`, or `all`; `--agent` is repeatable or
+  comma-separated. When omitted, existing agent directories in the chosen scope
+  are detected and `claude` is used as the fallback.
+- **Targets** (folder `hashpilot`, file `SKILL.md`):
+
+| Agent | Project | Global |
+|-------|---------|--------|
+| Claude | `.claude/skills/hashpilot/SKILL.md` | `~/.claude/skills/hashpilot/SKILL.md` |
+| OpenCode | `.opencode/skills/hashpilot/SKILL.md` | `~/.config/opencode/skills/hashpilot/SKILL.md` |
+| Pi | `.pi/skills/hashpilot/SKILL.md` | `~/.pi/agent/skills/hashpilot/SKILL.md` |
+
+- **Idempotent:** an identical existing file reports `unchanged` and is not
+  rewritten; a differing file fails with `SKILL_EXISTS` (exit 1) and is left
+  untouched unless `--force` is passed. `--dry-run` reports
+  `would-create`/`would-update` without creating directories or files.
+- **Alias:** `hashpilot skill add ...` behaves identically.
+
 ### Options
 
 ```bash
@@ -329,6 +357,7 @@ bash scripts/uninstall.sh --force
       doctor.sh             # Standalone doctor
       uninstall.sh          # Clean uninstall
     templates/
+      hashpilot-skill.md    # Concise agent skill installed by `hashpilot skill install`
       claude-section.md     # Claude integration section
       opencode-skill.md     # OpenCode skill definition
       opencode-agent.md     # OpenCode agent definition

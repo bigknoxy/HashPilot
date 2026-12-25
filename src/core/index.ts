@@ -165,3 +165,19 @@ export {
   colorizeGlyphs,
 } from "./output";
 export type { Verbosity, OutputOptions } from "./output";
+export {
+  SKILL_AGENTS,
+  skillTargetPath,
+  parseSkillAgents,
+  detectSkillAgents,
+  loadSkillTemplate,
+  installSkill,
+} from "./skill-install";
+export type {
+  SkillAgent,
+  SkillScope,
+  SkillAction,
+  SkillTarget,
+  SkillInstallResult,
+  SkillInstallOptions,
+} from "./skill-install";

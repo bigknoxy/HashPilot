@@ -33,6 +33,13 @@ The HashPilot Pi extension is installed at `~/.pi/agent/extensions/hashpilot.ts`
 
 The `hashpilot` skill at `~/.pi/agent/skills/hashpilot/SKILL.md` provides routing instructions and workflow guidance. Use `/skill:hashpilot` to load it.
 
+Install the concise HashPilot skill with the CLI (project scope: `.pi/skills/hashpilot/SKILL.md`):
+
+```bash
+hashpilot skill install --agent pi           # project
+hashpilot skill install --global --agent pi  # ~/.pi/agent/skills/hashpilot/SKILL.md
+```
+
 ### How It Works
 
 The extension calls `hashpilot` CLI under the hood via `pi.exec()`. Each tool:

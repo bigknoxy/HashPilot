@@ -34,6 +34,7 @@ const ERROR_CODE_EXITS: Record<string, ExitCode> = {
   [ErrorCode.PATH_DENIED]: ExitCode.USAGE,
   [ErrorCode.INVALID_ARGUMENT]: ExitCode.USAGE,
   [ErrorCode.UNSUPPORTED_OPERATION]: ExitCode.USAGE,
+  [ErrorCode.SKILL_EXISTS]: ExitCode.USAGE,
   [ErrorCode.SYMBOL_NOT_FOUND]: ExitCode.EDIT_FAILED,
   [ErrorCode.PARSE_ERROR]: ExitCode.EDIT_FAILED,
   [ErrorCode.DUPLICATE_MATCH]: ExitCode.EDIT_FAILED,

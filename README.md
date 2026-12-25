@@ -653,6 +653,23 @@ rides inside JSON instead of fighting the shell. Copy-paste configs per host:
 **[docs/INTEGRATION-MCP.md](docs/INTEGRATION-MCP.md)**. The CLI remains fully
 supported and is the fallback for hosts without MCP, and for shell and CI use.
 
+### Agent skill install
+
+Install a concise, self-contained HashPilot skill (`SKILL.md`) for your agent:
+
+```bash
+hashpilot skill install                       # auto-detect agent dirs, else Claude
+hashpilot skill install --agent claude        # or opencode, pi, all
+hashpilot skill install --agent opencode,pi
+hashpilot skill install --global --agent all  # user-level (~/.claude, ~/.config/opencode, ~/.pi/agent)
+hashpilot skill install --dry-run             # preview without writing
+hashpilot skill install --force               # overwrite a differing SKILL.md
+```
+
+`skill add` is an alias. The default scope is the current project; `--global`
+writes under `$HOME`. An existing identical file is reported `unchanged`; a
+differing file fails `SKILL_EXISTS` (exit 1) until you pass `--force`.
+
 All adapters follow the [Adapter Contract](docs/ADAPTER-CONTRACT.md) — a machine-readable JSON protocol any agent can consume.
 
 ---

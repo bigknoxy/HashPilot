@@ -6,6 +6,13 @@ Claude Code can call `hashpilot` as a shell command, capturing JSON output for s
 
 ## Setup
 
+Install the concise HashPilot skill for Claude Code (project scope: `.claude/skills/hashpilot/SKILL.md`):
+
+```bash
+hashpilot skill install --agent claude           # project
+hashpilot skill install --global --agent claude  # ~/.claude/skills/hashpilot/SKILL.md
+```
+
 Add to your project's `CLAUDE.md` or `~/.claude/CLAUDE.md`:
 
 ```markdown

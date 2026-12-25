@@ -34,6 +34,13 @@ cp ~/.agentic-tools/structured-editing/templates/opencode-skill.md ~/.config/ope
 # No additional setup needed
 ```
 
+Or install the concise HashPilot skill with the CLI (project scope: `.opencode/skills/hashpilot/SKILL.md`):
+
+```bash
+hashpilot skill install --agent opencode           # project
+hashpilot skill install --global --agent opencode  # ~/.config/opencode/skills/hashpilot/SKILL.md
+```
+
 ### PATH requirement
 
 Ensure `~/.agentic-tools/bin` is in PATH before launching OpenCode:

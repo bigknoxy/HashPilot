@@ -167,7 +167,7 @@ looks unrelated to AST. Green baseline is `bun test` fully passing (1078 pass / 
 
 <!-- BEGIN GENERATED: command reference -->
 
-_37 commands, generated from `--help`. Do not edit by hand — run `bun run gen:cli-quickref`._
+_38 commands, generated from `--help`. Do not edit by hand — run `bun run gen:cli-quickref`._
 
 ### Global options
 
@@ -199,6 +199,7 @@ hashpilot [options] [command]
 | `diff` | `generate`, `apply` |
 | `telemetry` | `show`, `summary`, `health`, `clear`, `sessions`, `export`, `prune` |
 | `provenance` | `query`, `changeset` |
+| `skill` | `install` |
 
 ### Commands
 
@@ -844,5 +845,20 @@ hashpilot search [options] <query> [paths...]
 | `--engine <engine>` | Search engine: auto, zg, grep, off (default: config or auto) (default: "auto") |
 | `--glob <glob>` | Source glob filter, repeatable (default: code extensions) (default: []) |
 | `--zg-bin <path>` | Path to the zg binary (default: ZG_BIN env, then PATH) |
+
+#### `skill install`
+
+Write SKILL.md for one or more agent hosts
+
+```
+hashpilot skill install|add [options]
+```
+
+| Flag | Meaning |
+|------|---------|
+| `-g, --global` | Install for the current user under $HOME instead of the project |
+| `--agent <agent...>` | Target: claude, opencode, pi, or all (repeatable or comma-separated; default: auto-detect) |
+| `--force` | Overwrite an existing SKILL.md whose content differs |
+| `--dry-run` | Report planned actions without writing files |
 
 <!-- END GENERATED: command reference -->

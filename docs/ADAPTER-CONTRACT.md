@@ -1096,6 +1096,48 @@ hashpilot uninstall [--keep-config] [--force] [--dry-run] [--target <dir>]
 
 **Exit code:** `0` on success, `70` on failure.
 
+### skill install
+
+Install the concise HashPilot `SKILL.md` into a project or user-level agent
+skills directory. `skill add` is an alias. Targets are an enumerated path table
+per agent and scope; no caller-supplied path is accepted.
+
+**Invocation:**
+```
+hashpilot skill install [--global|-g] [--agent <agent...>] [--force] [--dry-run]
+```
+
+| Flag | Meaning |
+|------|---------|
+| `--global`, `-g` | Install under `$HOME` instead of the project (`process.cwd()`) |
+| `--agent <agent...>` | `claude`, `opencode`, `pi`, or `all`; repeatable or comma-separated. Omitted: auto-detect existing agent roots in the scope, falling back to `claude` |
+| `--force` | Overwrite an existing `SKILL.md` whose content differs |
+| `--dry-run` | Report planned actions without creating directories or files |
+
+**Target paths** (file `skills/hashpilot/SKILL.md` under each root):
+
+| Agent | Project | Global |
+|-------|---------|--------|
+| `claude` | `.claude/skills/hashpilot/SKILL.md` | `~/.claude/skills/hashpilot/SKILL.md` |
+| `opencode` | `.opencode/skills/hashpilot/SKILL.md` | `~/.config/opencode/skills/hashpilot/SKILL.md` |
+| `pi` | `.pi/skills/hashpilot/SKILL.md` | `~/.pi/agent/skills/hashpilot/SKILL.md` |
+
+**Output (`data`):**
+```json
+{
+  "success": true,
+  "skill": "hashpilot",
+  "scope": "project",
+  "dryRun": false,
+  "targets": [{ "agent": "claude", "path": "/abs/.claude/skills/hashpilot/SKILL.md", "action": "created" }]
+}
+```
+`action` is one of `created`, `updated`, `unchanged`, `would-create`, `would-update`.
+An identical existing file reports `unchanged` and is not rewritten.
+
+**Exit code:** `0` on success; `1` with `errorCode: SKILL_EXISTS` when a target
+differs and `--force` was not passed (nothing is written, and `error.recovery`
+names the `--force` invocation); `1` with `INVALID_ARGUMENT` for an unknown agent.
 
 ### telemetry
 
@@ -1220,7 +1262,12 @@ All commands return JSON with:
 `AMBIGUOUS_ANCHOR`, `AMBIGUOUS_SYMBOL`, `HASH_MISMATCH`, `INVALID_ARGUMENT`,
 `PATH_DENIED`, `LOCK_TIMEOUT`,
 `UNSUPPORTED_OPERATION`, `FILE_NOT_FOUND`, `READ_FAILED`, `WRITE_FAILED`,
-`VERIFY_FAILED`, `VERIFY_TIMEOUT`, `MODULE_SYSTEM_MISMATCH`.
+`VERIFY_FAILED`, `VERIFY_TIMEOUT`, `MODULE_SYSTEM_MISMATCH`, `SKILL_EXISTS`.
+
+`SKILL_EXISTS` is returned by `skill install` when a target `SKILL.md` already
+exists with different content and `--force` was not passed. It maps to exit code
+`1` (the usage band), leaves every target untouched, and its `recovery` is the
+`--force` invocation that overwrites the file.
 
 `AMBIGUOUS_SYMBOL` is returned by `ast rename-symbol` when the target name
 binds more than one symbol in the file — a shadowed local, a foreign

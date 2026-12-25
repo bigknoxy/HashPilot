@@ -97,6 +97,7 @@ const INVOCATIONS: Array<[name: string, args: string[]]> = [
   ["changesets", ["changesets"]],
   ["undo", ["undo", "nonexistent-changeset"]],
   ["doctor", ["doctor", "--json"]],
+  ["skill install (dry-run)", ["skill", "install", "--dry-run"]],
   ["config", ["config"]],
   ["upgrade", ["upgrade", "--dry-run"]],
   ["uninstall", ["uninstall", "--dry-run"]],

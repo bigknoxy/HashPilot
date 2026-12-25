@@ -106,7 +106,9 @@ export function walk(path: string[] = []): CommandDoc[] {
   const parsed = sections(help(path));
   const cmdEntries = entries(parsed.sections.get("Commands") ?? []);
   const children = cmdEntries
-    .map((e) => e.term.split(/\s+/)[0]!)
+    // Commander renders an aliased command as `install|add [options]`; the help
+    // walker needs the primary name, not the alias list.
+    .map((e) => e.term.split(/\s+/)[0]!.split("|")[0]!)
     .filter((name) => name !== "help");
 
   const doc: CommandDoc = {
@@ -134,7 +136,7 @@ export function walk(path: string[] = []): CommandDoc[] {
     const own = sub.find((s) => s.path.join(" ") === [...path, child].join(" "));
     if (own) {
       own.description =
-        cmdEntries.find((e) => e.term.split(/\s+/)[0] === child)?.description ?? "";
+        cmdEntries.find((e) => e.term.split(/[\s|]+/)[0] === child)?.description ?? "";
     }
     results.push(...sub);
   }

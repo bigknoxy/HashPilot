@@ -110,6 +110,8 @@ export enum ErrorCode {
    * refusing is the only safe answer (#139).
    */
   MODULE_SYSTEM_MISMATCH = "MODULE_SYSTEM_MISMATCH",
+  /** A skill file already exists with different content and --force was not passed. */
+  SKILL_EXISTS = "SKILL_EXISTS",
   /** A failure that carried no code of its own. Better than an empty `error.code`. */
   UNKNOWN = "UNKNOWN",
   /** Uncaught internal error — a bug in HashPilot. */
