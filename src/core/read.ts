@@ -1,5 +1,6 @@
 import { createHash } from "crypto";
 import { readDecoded } from "./encoding";
+import { mapWithConcurrency } from "./utils";
 
 export interface ReadResult {
   path: string;
@@ -29,23 +30,23 @@ export function computeLineHash(line: string): string {
   return computeHash(line);
 }
 
-export async function readMany(files: string[]): Promise<ReadResult[]> {
-  const results = await Promise.all(
-    files.map(async (p) => {
-      try {
-        const { text: content } = await readDecoded(p);
-        return {
-          path: p,
-          content,
-          hash: computeHash(content),
-          lines: content.split("\n").length - (content.endsWith("\n") ? 1 : 0),
-        };
-      } catch (e: any) {
-        return { path: p, content: "", hash: "", lines: 0, error: e.message };
-      }
-    })
-  );
-  return results;
+export async function readMany(
+  files: string[],
+  options: { concurrency?: number } = {},
+): Promise<ReadResult[]> {
+  return mapWithConcurrency(files, options.concurrency ?? 8, async (p) => {
+    try {
+      const { text: content } = await readDecoded(p);
+      return {
+        path: p,
+        content,
+        hash: computeHash(content),
+        lines: content.split("\n").length - (content.endsWith("\n") ? 1 : 0),
+      };
+    } catch (e: any) {
+      return { path: p, content: "", hash: "", lines: 0, error: e.message };
+    }
+  });
 }
 
 export interface ReadHashResult {

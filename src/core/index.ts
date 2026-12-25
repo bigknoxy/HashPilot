@@ -124,7 +124,7 @@ export { createChangeSet, buildProvenanceFields, provenanceQuery, changeSetQuery
 export type { ProvenanceInput, ProvenanceEntry, ChangeSetResult } from "./provenance";
 export { doctor, detectInstallMode } from "./doctor";
 export type { DoctorReport, DoctorCheck, InstallMode } from "./doctor";
-export { escapeRegex } from "./utils";
+export { escapeRegex, mapWithConcurrency, DEFAULT_CONCURRENCY } from "./utils";
 export { parseRange } from "./cli-args";
 export {
   assertWritable,

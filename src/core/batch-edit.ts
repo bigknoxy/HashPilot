@@ -2,6 +2,7 @@ import { routeEdit, RouterResult, type EditRoute } from "./router";
 import { recordEvent, ErrorCode } from "./telemetry";
 import type { RoutePolicy } from "./config";
 import { acquireSortedLocks, LOCK_TIMEOUT_MS } from "./locking";
+import { mapWithConcurrency } from "./utils";
 
 export interface BatchParams {
   files: string[];
@@ -72,7 +73,7 @@ async function editOne(
     reason: params.reason,
   });
 }
-export type BatchEditOptions = { timeoutMs?: number };
+export type BatchEditOptions = { timeoutMs?: number; concurrency?: number };
 
 export async function editMany(params: BatchParams, opts?: BatchEditOptions): Promise<BatchResult> {
   const start = Date.now();
@@ -122,8 +123,10 @@ export async function editMany(params: BatchParams, opts?: BatchEditOptions): Pr
   }
 
   try {
-    const results = await Promise.all(
-      uniqueFiles.map((f) => editOne(f, params, true))
+    const results = await mapWithConcurrency(
+      uniqueFiles,
+      opts?.concurrency ?? 8,
+      (f) => editOne(f, params, true),
     );
 
     // Distinguish CAS/STALE_ANCHOR conflicts from other per-file failures.
