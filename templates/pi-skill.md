@@ -1,6 +1,6 @@
 ---
 name: hashpilot
-description: HashPilot structured editing — prefers AST edits for TypeScript, hash-anchored edits otherwise, with stale-anchor safety and batched verification. Use when editing files, renaming symbols, replacing function bodies, managing imports, or verifying changes.
+description: HashPilot structured editing — prefers AST edits for TypeScript, TSX, JavaScript, Python, Go, and Rust, hash-anchored edits otherwise, with stale-anchor safety and batched verification. Use when editing files, renaming symbols, replacing function bodies, managing imports, or verifying changes.
 ---
 
 # HashPilot Pi — Structured Editing Skill
@@ -100,11 +100,11 @@ hashpilot_search pattern="function\\s+\\w+" paths=["src/"]
 Every command returns the envelope `{ apiVersion, ok, command, data, error, warnings }` —
 read the payload from `data` and branch on `error.code`, never on `error.message`.
 
-When `hashpilot_replace_hash` returns `"stale": true` (`error.code: "STALE_ANCHOR"`):
-1. The file changed since you read it — your hash is outdated
-2. Re-read the file: `hashpilot_read files=["target.ts"]`
-3. Retry the edit with the new hash
-4. Never guess or reuse old hashes
+When `hashpilot_replace_hash` reports `"stale": true` (`error.code: "STALE_ANCHOR"`):
+1. A whole-file anchor refuses when the file changed; a `--range` anchor relocates only when exactly one same-width window matches (and returns `retries: 1`)
+2. On `STALE_ANCHOR` (exit 3), re-read the file: `hashpilot_read files=["target.ts"]`
+3. Retry the edit with the new hash; never guess or reuse old hashes
+4. Pass `--no-recover` to disable relocation and force a refusal on any mismatch
 
 ## Verification
 

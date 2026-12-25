@@ -1,6 +1,6 @@
 # PLAN — Optional zg Search Adapter (`hashpilot search`)
 
-Status: **scoped, NOT built.** Decision artifact for `docs/zvec-grep-integration.md` Option 2.
+Status: **implemented in v4.8.0** as `hashpilot search` (`src/core/search.ts`, `src/commands/search.ts`). This document is the original scoped design/TDD record; current command flags are `--engine auto|zg|grep|off`, `--glob <glob>` (repeatable), and `--zg-bin <path>`.
 This is what it would take, enumerated as *falsifiers* (tests that invalidate the naive
 design) plus a TDD implementation plan. Follow `test-driven-development`.
 
@@ -21,7 +21,7 @@ Each row: the naive assumption → the falsifying test → the design it forces.
 - **F1 — "semantic output is strictly better, pass it through."**
   Observed: default Model2Vec ranks `.md` docs over source. *Test:* pointer that the top zg
   hit for a code query is a `.md` file → `search` MUST NOT return docs when
-  `sourceGlobs` is set. *Forces:* `sourceGlobs` filter (default `*.ts,*.js,*.py,*.go,*.rs`),
+  `sourceGlobs` is set. *Forces:* `sourceGlobs` filter (default `*.ts,*.js,*.py,*.go,*.rs,*.rb`),
   passed to zg as `-g`.
 
 - **F2 — "zg is always on PATH."**
@@ -69,16 +69,16 @@ Each row: the naive assumption → the falsifying test → the design it forces.
 
 ## Files touched
 
-- **Create** `src/core/search.ts` — the adapter + parser + resolve + fallback (models
+- **Create** `src/core/search.ts` (done) — the adapter + parser + resolve + fallback (models
   `core/grep.ts:156` `runCommand` and `parseGrepLine`).
 - **Create** `src/commands/search.ts` — commander registration mirroring `commands/read.ts`
-  (single `search` command: `<query>` positional, `--line`/`--glob`/`--engine` flags).
+  (single `search` command: `<query>` positional, `[paths...]`, `--glob`/`--engine`/`--zg-bin` flags).
 - **Modify** `src/cli.ts` — `register(searchCommands)`.
 - **Modify** `src/core/config.ts` — add to `HashPilotConfig` (`#56-63`):
   ```ts
   search?: {
-    engine?: "auto" | "zg" | "grep";   // auto: use zg if resolvable
-    sourceGlobs?: string[];            // default ["*.ts","*.js","*.py","*.go","*.rs"]
+    engine?: "auto" | "zg" | "grep" | "off";   // auto: use zg if resolvable; off: empty, never spawn
+    sourceGlobs?: string[];            // default ["*.ts","*.js","*.py","*.go","*.rs","*.rb"]
   };
   ```
   Read from `.hashpilot.json` via `loadConfig` (`config.ts:111`).

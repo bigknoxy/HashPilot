@@ -31,7 +31,7 @@ hashpilot grep-many --pattern x --paths src            # ❌ the flag is --path,
 `symbol-lookup-many` is the exception in the search family: paths are positional but
 names come from `--names n1,n2`.
 
-Every other command is positional-only. A wrong flag is no longer a bare Commander
+No other command has a flag alias for its positionals. A wrong flag is no longer a bare Commander
 line on stderr: any parse error — unknown flag, missing positional, unknown
 subcommand — writes the usage envelope to stdout with `INVALID_ARGUMENT`, a
 `recovery` pointing at `--help`, and exit 1, with nothing on stderr (#57).
@@ -52,14 +52,16 @@ hashpilot ast replace-body f.ts f '  return a * 2;'      # ❌ double-indented
 Multi-line bodies are written flush-left, one statement per line; the command
 re-indents every line to the symbol.
 
-### An import spec quotes its module path
+### Import specs: quote full module paths; bare names are side-effect imports
 
-The module path is a string literal in every supported language, and the spec is
-parsed as source. An unquoted path is `PARSE_ERROR` (#109).
+A full import clause quotes its module path (`'{ Foo } from "./bar"'`). A bare
+module name in TypeScript/JavaScript is treated as a side-effect import
+(`import "fs";`) (#222), not a parse error.
 
 ```bash
-hashpilot ast add-import f.ts '{ Foo } from "./bar"'     # ✅
-hashpilot ast add-import f.ts '{ Foo } from ./bar'       # ❌ PARSE_ERROR
+hashpilot ast add-import f.ts '{ Foo } from "./bar"'     # ✅ named import
+hashpilot ast add-import f.ts 'fs'                       # ✅ import "fs";
+hashpilot ast add-import f.ts '{ Foo } from ./bar'       # ❌ malformed clause → PARSE_ERROR
 ```
 
 ### A JavaScript import spec is always written in ESM form
@@ -84,17 +86,35 @@ a combined default-and-named spec (`'fs, { join } from "path"'` — issue it as 
 calls) and a `type`-only spec. TypeScript and TSX are unaffected: they are always
 emitted in ESM form.
 
-### `read-many` returns a bare top-level array, not an envelope
+### `replace-hash --range N:M` is 1-indexed and inclusive on both ends
+
+`--range 5:10` anchors/rewrites lines 5 through 10 inclusive; `--range 5` means
+`5:5`. Omit `--range` for a whole-file anchor. A stale range anchor is relocated
+only when exactly one same-width window matches; otherwise the command refuses
+(`STALE_ANCHOR` / `AMBIGUOUS_ANCHOR`, exit 3). Pass `--no-recover` to disable
+relocation. Direct `replace-hash` and mutating `ast *` commands take the advisory
+lock and CAS guard against concurrent writers.
+
+### Every command returns the apiVersion 1 envelope
+
+Read the per-command payload from `.data`; never assume payload fields sit at the
+top level. `ok` matches the exit code, `error` is `{ code, message, recovery? }`
+or `null`, and `warnings` carries non-fatal notices.
 
 ```jsonc
-[ { "path": "…", "hash": "…", "content": "…" } ]   // read-many
-{ "pattern": "…", "results": [ … ] }               // grep-many
-{ "checks": [ … ] }                                // doctor
+// read-many
+{ "apiVersion": "1", "ok": true, "command": "read-many",
+  "data": [ { "path": "…", "hash": "…", "content": "…", "lines": 3 } ],
+  "error": null, "warnings": [] }
+
+// grep-many
+{ "apiVersion": "1", "ok": true, "command": "grep-many",
+  "data": { "pattern": "…", "results": [ … ], "elapsed_ms": 4 },
+  "error": null, "warnings": [] }
 ```
 
-Do not assume `.results` or `.success` on every command. The uniform envelope is
-[#18 (B15)](../../issues/18); until it lands, shapes are per-command and the tables
-below plus `ADAPTER-CONTRACT.md` are the source of truth.
+The two raw modes are `diff generate --raw` and `telemetry export --ndjson`.
+`route-edit` and `batch` wrap their router result under `data.result`.
 
 ### `telemetry show -n 0` means zero, and reads always exit 0
 
@@ -131,8 +151,8 @@ This masked a genuine exit-70 during review and made a broken build look green.
 | 0 | ok | continue |
 | 1 | usage error | fix the command line; do not retry as-is |
 | 2 | edit failed | the edit was refused; re-read and re-plan |
-| 3 | stale anchor / precondition | **re-read the file and retry** — this one is retryable |
-| 4 | verification failed | the edit applied but checks failed |
+| 3 | stale anchor / precondition (incl. `LOCK_TIMEOUT`) | **re-read the file and retry**, or wait for the held lock and retry |
+| 4 | verification failed / timed out / ran no checks | the edit applied but checks failed (a timeout is not a failure and never reverts; `VERIFY_NO_CHECKS` means pass `--auto-detect` or a check flag) |
 | 5 | I/O error | check the path exists and is writable |
 | 70 | internal error | a HashPilot bug — report it |
 
@@ -159,7 +179,7 @@ is no size ceiling and no reason to force `--method hash` on a big file.
 
 tree-sitter is a native module. Without `node_modules/`, the AST test files abort with
 `Cannot find package 'tree-sitter'` while the rest of the suite passes — the failure
-looks unrelated to AST. Green baseline is `bun test` fully passing (1158 pass / 0 fail at the 4.9.0 hardening pass).
+looks unrelated to AST. Green baseline is `bun test` fully passing (1158 pass / 0 fail at v4.10.0).
 
 ---
 

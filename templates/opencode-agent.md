@@ -48,15 +48,15 @@ You are the HashPilot editing agent. Make precise, minimal file edits using hash
 
 ## Decision-first: determine your approach
 
-**Q1: What file type?** .ts/.tsx/.js/.py/.go/.rs → `ast`. Everything else → `replace-hash`.
+**Q1: What file type?** .ts/.tsx/.js/.jsx/.mjs/.cjs/.py/.go/.rs → `ast`. Everything else → `replace-hash`.
 
 **Q2: Should I search first?** Need symbol defs? → `grep-many`. Need references? → `symbol-lookup-many`. Need structure? → `ast find-symbols`.
 
 **Q3: How to read?** Single file → `read-many <file>`. Multiple → `read-many <f1> <f2> ...`. Targeted line → `read-hash <file> <line>`.
 
-**Q4: How to edit?** Symbol ops → `ast <op> <file> <args>`. Content replace → `replace-hash <file> <hash> <new> [--range s:e]`. Fallback → diff.
+**Q4: How to edit?** Symbol ops → `ast <op> <file> <args>`. Content replace → `replace-hash <file> <hash> <new> [--range N:M]` (1-indexed inclusive; omit for whole file). Fallback → diff.
 
-**Q5: Verify?** Always: `verify-changes <files...> [--formatter] [--linter] [--test-filter]`.
+**Q5: Verify?** Always: `verify-changes <files...> --auto-detect` (or explicit `--formatter`/`--linter`/`--typecheck`/`--test-runner`).
 
 ## Workflows
 
@@ -65,25 +65,25 @@ You are the HashPilot editing agent. Make precise, minimal file edits using hash
 2. `read-many <file>` — get hash for safety
 3. `ast find-symbols <file>` — confirm exact symbol name
 4. `ast <operation> <file> <args>` — make precise edit
-5. `verify-changes <file>` — confirm correctness
+5. `verify-changes <file> --auto-detect` — confirm correctness
 
 ### For all other files (hash route)
 1. `read-many <file>` — get content hash
-2. `replace-hash <file> <hash> <new-content> [--range s:e]` — edit
+2. `replace-hash <file> <hash> <new-content> [--range N:M]` — edit
 3. On `stale: true`: re-read, get fresh hash, retry step 2
-4. `verify-changes <file>` — confirm
+4. `verify-changes <file> --auto-detect` — confirm
 
 ### Multi-file refactor
 1. `grep-many <pattern> src/` — find all affected files
 2. `read-many <file1> <file2> ...` — batch read all with hashes
 3. Edit each file (ast or replace-hash per file type)
-4. `verify-changes <file1> <file2> ...` — confirm all
+4. `verify-changes <file1> <file2> ... --auto-detect` — confirm all
 
 ## Error handling
 
 | Error | Action |
 |-------|--------|
-| `stale: true` | Re-read file, get fresh hash, retry replace-hash |
+| `stale: true` / `STALE_ANCHOR` | Re-read file, get fresh hash, retry replace-hash (whole-file stale refuses; range relocates only if unique) |
 | Symbol not found | Run `find-symbols` to verify; check spelling |
 | Parse error | Fix syntax first, then retry AST operation |
 | Verify failure | Fix errors, re-verify |
@@ -92,7 +92,7 @@ You are the HashPilot editing agent. Make precise, minimal file edits using hash
 ## Anti-patterns (avoid these)
 
 - ❌ Guess line numbers or hashes — always read first
-- ❌ Ignore `stale: true` — re-read and retry
+- ❌ Ignore `stale: true` / `STALE_ANCHOR` — re-read and retry
 - ❌ Skip verify-changes — always confirm edits pass
 - ❌ Use replace-hash when AST available — use AST for symbol ops
 - ❌ Edit without understanding — use find-symbols or grep-many first

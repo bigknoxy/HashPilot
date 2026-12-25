@@ -24,7 +24,7 @@ Every command writes the same top-level shape. Schema: [`schema/hashpilot-envelo
 | `command` | Space-separated subcommand path, e.g. `"telemetry show"`. Over MCP it is the tool name, e.g. `"replace_hash"`. |
 | `data` | The per-command payload. **Every example below shows what goes here, not the top level.** |
 | `error` | `null` when `ok`; otherwise `{ code, message, recovery?, details? }`. `code` is an `ErrorCode` — branch on it, never on `message`. |
-| `warnings` | Non-fatal notices, each `{ code, message, ... }`. Codes: `ROUTE_FALLBACK` (the edit was downgraded to a less safe route), `ANCHOR_RELOCATED` (the anchor moved; the edit landed elsewhere), `TELEMETRY_LOG_CORRUPT` (malformed log lines were skipped), `SNAPSHOT_INDEX_CORRUPT` (malformed snapshot index lines were skipped, so undo history may be incomplete), `VERIFY_NO_CHECKS` (`verify-changes` ran no check at all, so nothing was verified), `CONFIG_NOT_FOUND` (an explicit `--config` path does not exist), `CONFIG_PARSE_ERROR` (an explicit `--config` file or `HASHPILOT_ROUTE_POLICY` is not valid JSON; the env warning is emitted once per distinct bad value per process). |
+| `warnings` | Non-fatal notices, each `{ code, message, ... }`. Codes: `ROUTE_FALLBACK` (the edit was downgraded to a less safe route), `ANCHOR_RELOCATED` (the anchor moved; the edit landed elsewhere), `SEARCH_TRUNCATED` (an AST search stopped at the depth cap), `TELEMETRY_LOG_CORRUPT` (malformed log lines were skipped), `SNAPSHOT_INDEX_CORRUPT` (malformed snapshot index lines were skipped, so undo history may be incomplete), `VERIFY_NO_CHECKS` (`verify-changes` ran no check at all, so nothing was verified), `CONFIG_NOT_FOUND` (an explicit `--config` path does not exist), `CONFIG_PARSE_ERROR` (an explicit `--config` file or `HASHPILOT_ROUTE_POLICY` is not valid JSON; the env warning is emitted once per distinct bad value per process). |
 
 **Breaking change in v3.0.0 (#18, #56).** Through v2.x each command returned its own
 shape at the top level — some a bare array, some an object — so an adapter had to
@@ -92,7 +92,7 @@ The CLI supports two output modes controlled by the global `--format` flag:
 | 4. stdout is a TTY | interactive shell | text |
 | 5. default | piped/redirected | json |
 
-**`--json` is a hidden deprecated alias for `--format json`.** The deprecation
+**`--json` is a deprecated alias for `--format json`.** The deprecation
 notice is emitted once per invocation to stderr. It will be removed in the next
 minor version.
 
@@ -125,9 +125,11 @@ HashPilot is configured via config files and environment variables, merged with 
     "operationOverrides": { "add-import": "diff" },
     "conflictResolution": "operation"
   },
-  "telemetry": {
-    "enabled": true
-  }
+  "telemetry": { "enabled": true, "maxRecordBytes": 4096 },
+  "provenance": { "captureDiffs": false, "maxContextLength": 500 },
+  "snapshots": { "enabled": true, "maxChangeSets": 200, "maxAgeDays": 7 },
+  "search": { "engine": "auto", "sourceGlobs": ["*.ts", "*.js", "*.py"] },
+  "allowedRoots": []
 }
 ```
 
@@ -174,8 +176,7 @@ hashpilot read-many <file1> [file2] ...
     "path": "/abs/path/to/file.ts",
     "content": "full file content",
     "hash": "12-char-sha256-prefix",
-    "lines": 42,
-    "error": null
+    "lines": 42
   }
 ]
 ```
@@ -280,11 +281,12 @@ Replace file content identified by hash anchor.
 
 **Invocation:**
 ```
-hashpilot replace-hash <file> <old-hash> <new-content> [--range start:end] [--dry-run]
+hashpilot replace-hash <file> <old-hash> <new-content> [--range start:end] [--no-recover] [--dry-run] [--actor <name>] [--task-id <id>] [--reason <text>]
 ```
 
 - `<new-content>` can be `@filepath` to read from a file
-- `--range` is 1-indexed, inclusive start and exclusive end
+- `--range` is 1-indexed and **inclusive on both ends** (`5:10` covers lines 5–10; `5` means `5:5`); omit it for a whole-file anchor
+- `--no-recover` disables stale-anchor relocation
 - Provenance options: `--actor`, `--task-id`, `--reason`
 
 **Stale-anchor recovery (relocation only).** If the anchor hash no longer matches
@@ -302,7 +304,7 @@ equals `<old-hash>`.
 entire file, silently discarding whatever changed since the read. That path now
 fails with `STALE_ANCHOR` — re-read the file and retry with the fresh hash.
 
-Recovery can be disabled with `--no-recovery` (or `recovery: "off"` in the API),
+Recovery can be disabled with `--no-recover` (or `recovery: "off"` / `noRecovery: true` in the API),
 which turns any mismatch into an immediate `STALE_ANCHOR`.
 
 **Locking and CAS.** A non-dry-run `replace-hash` takes the same per-file
@@ -738,7 +740,17 @@ hashpilot route-edit <file> <operation> [options...]
 - Hash-specific: `--old-hash`, `--new-content`, `--range`
 - Diff-specific: `--old-content`, `--new-content`
 
-**Output:** Same as the underlying route operation.
+**Output:** a `RouterResult` wrapper in `data`:
+```json
+{
+  "route": "ast",
+  "routeReason": "Language 'typescript' supports AST operations",
+  "result": { "success": true, "path": "src/foo.ts", "operation": "rename-symbol", "changes": 1, "message": "…" },
+  "elapsed_ms": 3,
+  "explanation": { "route": "ast", "reasons": ["…"], "policyApplied": false }
+}
+```
+The edit outcome lives under `data.result`; `fallback` is present when a tier was unavailable. Dry runs return the preview payload under `data.result` (diff + `sourceOmitted`, or `newSource` with `--include-source`).
 
 ---
 
@@ -931,6 +943,57 @@ hashpilot provenance changeset <changeSetId> [--human]
 
 ---
 
+### changesets
+
+List undoable snapshot changeSets, newest first.
+
+**Invocation:**
+```
+hashpilot changesets [--limit <n>]
+```
+
+**Payload (`data`):** `{ changeSets: [{ changeSetId, timestamp, files[] }] }` (default limit 20).
+
+---
+
+### undo
+
+Restore every file in a changeSet to its pre-edit bytes. Refuses files modified since the edit unless `--force`.
+
+**Invocation:**
+```
+hashpilot undo [changeSetId] [--last] [--force] [--dry-run]
+```
+
+**Payload (`data`):** `{ success, changeSetId, files: [{ file, restored, reason? }], message }`.
+Exit `3` with `errorCode: HASH_MISMATCH` if any file is refused; corrupt snapshot index lines add a `SNAPSHOT_INDEX_CORRUPT` warning.
+
+---
+
+### mcp
+
+Run HashPilot as a stdio MCP server (newline-delimited JSON-RPC 2.0). This is the one command that emits no JSON envelope; stdout is the protocol stream.
+
+**Invocation:**
+```
+hashpilot mcp [--stdio]
+```
+
+**Tools:** generated from `src/core/operations.ts`; see [INTEGRATION-MCP.md](INTEGRATION-MCP.md).
+
+---
+
+### search
+
+Optional workspace search: `zg` (zvec-grep) when available/configured, otherwise `grep-many` fallback. `--engine off` returns empty results without spawning anything.
+
+**Invocation:**
+```
+hashpilot search <query> [paths...] [--engine auto|zg|grep|off] [--glob <glob>]... [--zg-bin <path>]
+```
+
+**Payload (`data`):** either `{ engine: "zg", query, hits: [{ file, startLine, endLine, symbol?, status?, heading? }], elapsed_ms, noIndex?, error?, errorCode? }` or `{ engine: "grep", query, pattern, results: GrepResult[], degraded, elapsed_ms, error? }`.
+
 ### telemetry
 
 View or manage telemetry.
@@ -956,7 +1019,26 @@ hashpilot telemetry clear
 
 **`telemetry prune`** — Delete rotated telemetry files older than N days (default 30).
 
-**Event schema:**
+**Telemetry event schema:**
+```json
+{
+  "timestamp": "2026-12-25T00:00:00.000Z",
+  "sessionId": "uuid",
+  "operation": "replace-hash",
+  "route": "hash",
+  "file": "/abs/path/file.ts",
+  "files_count": 1,
+  "language": "typescript",
+  "success": true,
+  "retries": 0,
+  "elapsed_ms": 5,
+  "actor": "claude",
+  "taskId": "GH#123",
+  "reason": "update port"
+}
+```
+
+Optional fields include `language`, `retries`, `errorCode`, `fallback_reason`, `verification_result`, `failed_in`, and the provenance fields (`actor`, `taskId`, `changeSetId`, `reason`, `beforeHash`, `afterHash`, `diff`/`diffRef`, `context`, `stepIndex`, `stepTotal`). Oversized diffs spill to a content-addressed payload store and are rehydrated on read.
 
 ### route
 
@@ -1028,36 +1110,37 @@ hashpilot config [--config <path>]
 
 ### doctor
 
-Verify the full user-scope HashPilot installation. Checks core files, CLI on PATH, config, and all adapter integrations.
+Verify the HashPilot installation. Checks core files, CLI on PATH, config, telemetry store, tree-sitter parsers, and adapter integrations. `installMode` scopes checks to `installed`, `package`, or `source`; inapplicable checks report `skip`.
 
 **Invocation:**
 ```
-hashpilot doctor            # human-readable summary (default)
-hashpilot doctor --json     # machine-readable JSON envelope
+hashpilot doctor                  # text on TTY / JSON when piped (global --format)
+hashpilot doctor --format json    # machine-readable JSON envelope
 ```
 
-**Output (JSON, with `--json`):**
+**Payload (`data`):**
 ```json
 {
   "checks": [
-    { "name": "core-directory", "status": "pass", "message": "Found: /home/user/.agentic-tools/structured-editing" },
-    { "name": "cli-executable", "status": "pass", "message": "CLI works: 0.1.0" },
-    { "name": "claude-integration", "status": "pass", "message": "HashPilot section found in CLAUDE.md" },
-    { "name": "config-file", "status": "skip", "message": "No config file — using defaults" }
+    { "name": "config-loadable", "status": "pass", "message": "Config defaults load correctly" },
+    { "name": "telemetry-writable", "status": "pass", "message": "Writable: /home/user/.agentic-tools/logs" },
+    { "name": "ast-parsers", "status": "pass", "message": "All 6 tree-sitter parsers load" }
   ],
   "healthy": true,
-  "timestamp": "2026-04-26T00:00:00.000Z",
-  "version": "0.1.0"
+  "timestamp": "2026-12-25T00:00:00.000Z",
+  "version": "4.10.0",
+  "installMode": "installed",
+  "summary": { "pass": 17, "fail": 0, "warn": 0, "skip": 0 },
+  "versions": { "hashpilot": "4.10.0", "bun": "1.5.0", "node": "26.12.1" },
+  "parsers": [{ "lang": "typescript", "loaded": true }],
+  "configPaths": { "global": "…", "project": "…", "inUse": [] },
+  "exitCode": 0
 }
 ```
 
-**Status values:**
-- `pass` — check passed
-- `fail` — action required
-- `warn` — non-blocking issue
-- `skip` — component not applicable
+**Status values:** `pass` (check passed), `fail` (action required; carries a `remediation` command), `warn` (non-blocking issue), `skip` (component not applicable / not installed).
 
-**Exit code:** always `0`. `doctor` reports installation state — read `healthy` and the per-check `status` values from the JSON (or the human summary) rather than the exit code. A non-healthy report still exits 0 so a doctor run never fails a build for reporting an incomplete install.
+**Exit code:** `0` healthy · `1` warnings only · `2` one or more checks failed. It is set through the same `finish()` path as every command, so `ok` and `$?` agree.
 
 A standalone version is also available: `scripts/doctor.sh` (works without CLI on PATH).
 
@@ -1145,38 +1228,6 @@ An identical existing file reports `unchanged` and is not rewritten.
 differs and `--force` was not passed (nothing is written, and `error.recovery`
 names the `--force` invocation); `1` with `INVALID_ARGUMENT` for an unknown agent.
 
-### telemetry
-
-View or manage telemetry.
-
-**Invocation:**
-```
-hashpilot telemetry show [-n <limit>]
-hashpilot telemetry summary
-hashpilot telemetry clear
-```
-
-**Event schema:**
-```json
-{
-  "timestamp": "2025-01-01T00:00:00.000Z",
-  "operation": "replace-hash",
-  "route": "hash",
-  "file": "/abs/path/file.ts",
-  "files_count": 1,
-  "language": "typescript",
-  "success": true,
-  "fallback_reason": null,
-  "retries": 0,
-  "verification_result": "pass",
-  "elapsed_ms": 5
-}
-```
-
-**Fields added in Phase 7:**
-- `language` — detected language for AST/hash operations (e.g., `"typescript"`, `"python"`, `"go"`)
-- `retries` — number of auto-retries performed (1 if auto-recovered from stale anchor, 0 otherwise)
-
 ### telemetry health
 
 Show an operational health report with per-language stats, failure breakdowns, and threshold warnings.
@@ -1257,18 +1308,18 @@ Compare the current window against the previous window of the same length.
 
 ## Error Handling
 
-All commands return JSON with:
-- `success: false` on operation failure
-- `error` field on file-level failures
-- `errorCode` — a stable machine-readable code (see below)
-- `stale: true` on hash mismatch; `relocatedTo` when the anchor was relocated
-- `message` with human-readable description
+Every command writes the apiVersion 1 envelope described at the top; failures put
+`{ code, message, recovery?, details? }` in `error` and set `ok: false` with a
+non-zero exit code. Per-command payloads may additionally carry `errorCode`,
+`stale: true` (retryable conflict), `relocatedTo`, and a human-readable `message`.
 
 **Error codes:** `PARSE_ERROR`, `SYMBOL_NOT_FOUND`, `STALE_ANCHOR`,
 `AMBIGUOUS_ANCHOR`, `AMBIGUOUS_SYMBOL`, `HASH_MISMATCH`, `INVALID_ARGUMENT`,
-`PATH_DENIED`, `LOCK_TIMEOUT`,
+`PATH_DENIED`, `LOCK_TIMEOUT`, `DUPLICATE_MATCH`, `UNSUPPORTED_LANGUAGE`,
 `UNSUPPORTED_OPERATION`, `FILE_NOT_FOUND`, `READ_FAILED`, `WRITE_FAILED`,
-`VERIFY_FAILED`, `VERIFY_TIMEOUT`, `MODULE_SYSTEM_MISMATCH`, `SKILL_EXISTS`.
+`VERIFY_FAILED`, `VERIFY_TIMEOUT`, `VERIFY_NO_CHECKS`, `ROLLBACK_INCOMPLETE`,
+`SEARCH_TRUNCATED`, `MODULE_SYSTEM_MISMATCH`, `SKILL_EXISTS`, `UNKNOWN`,
+`INTERNAL_ERROR`.
 
 `SKILL_EXISTS` is returned by `skill install` when a target `SKILL.md` already
 exists with different content and `--force` was not passed. It maps to exit code

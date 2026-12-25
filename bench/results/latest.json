@@ -1,8 +1,8 @@
 {
   "harnessVersion": "1",
-  "hashpilotVersion": "4.5.3",
-  "commit": "ea5e0c3",
-  "generatedAt": "2026-09-03T20:24:57.677Z",
+  "hashpilotVersion": "4.10.0",
+  "commit": "0212093",
+  "generatedAt": "2026-12-25T20:30:04.092Z",
   "totals": {
     "cases": 42,
     "correct": 32,
@@ -12,7 +12,7 @@
     "harnessError": 0,
     "correctnessRate": 1,
     "silentCorruptionRate": 0,
-    "totalElapsedMs": 851
+    "totalElapsedMs": 52
   },
   "byRoute": {
     "ast": {
@@ -81,7 +81,7 @@
       "language": "typescript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 36,
+      "elapsed_ms": 15,
       "tags": [
         "rename",
         "typescript"
@@ -94,7 +94,7 @@
       "language": "python",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 39,
+      "elapsed_ms": 4,
       "tags": [
         "rename",
         "python"
@@ -107,7 +107,7 @@
       "language": "go",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 32,
+      "elapsed_ms": 3,
       "tags": [
         "rename",
         "go"
@@ -120,7 +120,7 @@
       "language": "typescript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 1,
+      "elapsed_ms": 0,
       "tags": [
         "rename",
         "typescript"
@@ -133,7 +133,7 @@
       "language": "typescript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 20,
+      "elapsed_ms": 1,
       "tags": [
         "replace-body",
         "typescript"
@@ -146,7 +146,7 @@
       "language": "typescript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 21,
+      "elapsed_ms": 1,
       "tags": [
         "insert",
         "typescript"
@@ -159,7 +159,7 @@
       "language": "typescript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 19,
+      "elapsed_ms": 1,
       "tags": [
         "import",
         "typescript",
@@ -173,7 +173,7 @@
       "language": "typescript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 18,
+      "elapsed_ms": 1,
       "tags": [
         "import",
         "typescript",
@@ -187,7 +187,7 @@
       "language": "typescript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 16,
+      "elapsed_ms": 1,
       "tags": [
         "import",
         "typescript"
@@ -200,7 +200,7 @@
       "language": "typescript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 18,
+      "elapsed_ms": 1,
       "tags": [
         "import",
         "typescript",
@@ -214,7 +214,7 @@
       "language": "typescript",
       "route": "ast",
       "unparseable": true,
-      "elapsed_ms": 2,
+      "elapsed_ms": 1,
       "tags": [
         "parse-gate",
         "typescript"
@@ -227,8 +227,7 @@
       "language": "typescript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 16,
-      "knownIssue": 39,
+      "elapsed_ms": 2,
       "tags": [
         "rename",
         "typescript",
@@ -242,7 +241,7 @@
       "language": "typescript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 12,
+      "elapsed_ms": 2,
       "tags": [
         "rename",
         "typescript",
@@ -256,7 +255,7 @@
       "language": "typescript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 9,
+      "elapsed_ms": 1,
       "tags": [
         "rename",
         "typescript",
@@ -270,7 +269,7 @@
       "language": "typescript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 3,
+      "elapsed_ms": 1,
       "tags": [
         "insert-after",
         "typescript",
@@ -300,7 +299,7 @@
       "language": "javascript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 34,
+      "elapsed_ms": 3,
       "tags": [
         "add-import",
         "javascript",
@@ -315,7 +314,7 @@
       "language": "javascript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 31,
+      "elapsed_ms": 0,
       "tags": [
         "add-import",
         "javascript",
@@ -330,7 +329,7 @@
       "language": "javascript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 23,
+      "elapsed_ms": 1,
       "tags": [
         "add-import",
         "javascript",
@@ -345,7 +344,7 @@
       "language": "javascript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 38,
+      "elapsed_ms": 1,
       "tags": [
         "add-import",
         "javascript",
@@ -360,7 +359,7 @@
       "language": "javascript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 31,
+      "elapsed_ms": 1,
       "tags": [
         "remove-import",
         "javascript",
@@ -375,7 +374,7 @@
       "language": "javascript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 1,
+      "elapsed_ms": 0,
       "tags": [
         "add-import",
         "javascript",
@@ -390,7 +389,7 @@
       "language": "javascript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 31,
+      "elapsed_ms": 1,
       "tags": [
         "add-import",
         "javascript",
@@ -406,7 +405,7 @@
       "language": "javascript",
       "route": "ast",
       "unparseable": false,
-      "elapsed_ms": 60,
+      "elapsed_ms": 2,
       "tags": [
         "add-import",
         "javascript",
@@ -423,7 +422,7 @@
       "language": "unknown",
       "route": "hash",
       "unparseable": false,
-      "elapsed_ms": 27,
+      "elapsed_ms": 1,
       "tags": [
         "hash"
       ],
@@ -435,7 +434,7 @@
       "language": "unknown",
       "route": "hash",
       "unparseable": false,
-      "elapsed_ms": 51,
+      "elapsed_ms": 1,
       "tags": [
         "hash",
         "chaining"
@@ -448,7 +447,7 @@
       "language": "unknown",
       "route": "hash",
       "unparseable": false,
-      "elapsed_ms": 43,
+      "elapsed_ms": 0,
       "tags": [
         "hash",
         "chaining"
@@ -474,7 +473,7 @@
       "language": "unknown",
       "route": "hash",
       "unparseable": false,
-      "elapsed_ms": 12,
+      "elapsed_ms": 0,
       "tags": [
         "hash",
         "relocation"
@@ -487,7 +486,7 @@
       "language": "unknown",
       "route": "hash",
       "unparseable": false,
-      "elapsed_ms": 22,
+      "elapsed_ms": 0,
       "tags": [
         "hash",
         "multiline"
@@ -500,7 +499,7 @@
       "language": "unknown",
       "route": "hash",
       "unparseable": false,
-      "elapsed_ms": 20,
+      "elapsed_ms": 1,
       "tags": [
         "hash",
         "deletion"
@@ -513,7 +512,7 @@
       "language": "unknown",
       "route": "hash",
       "unparseable": false,
-      "elapsed_ms": 21,
+      "elapsed_ms": 0,
       "tags": [
         "hash",
         "unicode"
@@ -526,7 +525,7 @@
       "language": "unknown",
       "route": "hash",
       "unparseable": false,
-      "elapsed_ms": 1,
+      "elapsed_ms": 0,
       "tags": [
         "hash",
         "range-validation"
@@ -539,7 +538,7 @@
       "language": "unknown",
       "route": "diff",
       "unparseable": false,
-      "elapsed_ms": 18,
+      "elapsed_ms": 1,
       "tags": [
         "diff"
       ],
@@ -551,7 +550,7 @@
       "language": "unknown",
       "route": "diff",
       "unparseable": false,
-      "elapsed_ms": 1,
+      "elapsed_ms": 0,
       "tags": [
         "diff",
         "ambiguity"
@@ -576,8 +575,7 @@
       "language": "unknown",
       "route": "diff",
       "unparseable": false,
-      "elapsed_ms": 15,
-      "knownIssue": 32,
+      "elapsed_ms": 0,
       "tags": [
         "diff",
         "reserved-tokens"
@@ -590,7 +588,7 @@
       "language": "unknown",
       "route": "diff",
       "unparseable": false,
-      "elapsed_ms": 13,
+      "elapsed_ms": 1,
       "tags": [
         "diff",
         "reserved-tokens",
@@ -604,7 +602,7 @@
       "language": "unknown",
       "route": "diff",
       "unparseable": false,
-      "elapsed_ms": 17,
+      "elapsed_ms": 0,
       "tags": [
         "diff",
         "reserved-tokens",
@@ -618,7 +616,7 @@
       "language": "unknown",
       "route": "diff",
       "unparseable": false,
-      "elapsed_ms": 43,
+      "elapsed_ms": 0,
       "tags": [
         "diff",
         "multiline"
@@ -631,7 +629,7 @@
       "language": "unknown",
       "route": "diff",
       "unparseable": false,
-      "elapsed_ms": 33,
+      "elapsed_ms": 1,
       "tags": [
         "diff",
         "encoding"
@@ -644,7 +642,7 @@
       "language": "unknown",
       "route": "diff",
       "unparseable": false,
-      "elapsed_ms": 1,
+      "elapsed_ms": 0,
       "tags": [
         "diff",
         "ambiguity",

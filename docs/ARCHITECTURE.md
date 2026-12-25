@@ -4,7 +4,7 @@ A living document capturing the architecture, design decisions, and data flow of
 
 **Landing page:** https://bigknoxy.github.io/HashPilot/ — problem statement, audience, quick start.
 
-**Roadmap & backlog:** [../ROADMAP.md](../ROADMAP.md) — sprint-ordered work queue derived from [../AUDIT-2026-08.md](../AUDIT-2026-08.md). Several known defects described there contradict behavior documented on this page; the roadmap is authoritative on what is broken today.
+**Roadmap & backlog:** [../ROADMAP.md](../ROADMAP.md) — sprint-ordered work queue derived from [../AUDIT-2026-08.md](../AUDIT-2026-08.md) (historical audit; current status is tracked in GitHub issues and ROADMAP rows).
 
 ---
 
@@ -17,7 +17,7 @@ HashPilot has two complementary docs that must always be kept in sync with the c
 | **README.md** | Product landing page — what, why, quick start | Developers, agents, teams |
 | **ARCHITECTURE.md** (this) | Design doc — how it works, why it's built this way | Engineers, contributors, reviewers |
 
-**Verification rule:** Every PR that touches `src/` must update one or both docs. A CI check (`docs-verify`) validates that if `src/` files change, either `README.md` or `docs/ARCHITECTURE.md` must also change.
+**Verification rule:** Every PR that touches `src/` must update one or both docs. `bun run lint:docs` (also exercised by `bun test`) keeps `docs/CLI-QUICKREF.md` and `ROADMAP.md` in sync with the CLI.
 
 ---
 
@@ -27,7 +27,7 @@ HashPilot has two complementary docs that must always be kept in sync with the c
 2. **Smallest change that works** — Minimize blast radius. Don't refactor adjacent code unless it reduces risk.
 3. **Leverage existing patterns** — Follow project conventions before introducing new abstractions.
 4. **Cryptographic certainty** — SHA-256 content identity eliminates fuzzy matching. If the hash matches, you're editing the right content.
-5. **Auto-recovery** — Stale anchors, failed verifies, race conditions. The system detects and recovers transparently.
+5. **Deterministic recovery** — Stale range anchors relocate only when exactly one same-width window matches; otherwise edits refuse. Locks + CAS prevent concurrent overwrites; rollback never claims success over a partial restore.
 6. **Auditability** — Every edit records who, what, when, and why. Provenance is a first-class concern.
 
 ---
@@ -72,10 +72,10 @@ highest-frequency operations.
 - The registration order in `cli.ts` is the order groups appear in `--help`; reshuffling it changes user-visible output.
 
 #### `src/commands/*.ts` — Command Groups
-- One module per group, each exporting `register(program: Command): void`: `read`, `hash`, `ast`, `edit`, `intent`, `diff`, `verify`, `telemetry`, `provenance`, `mcp`, `maintenance`, `route`.
+- One module per group, each exporting `register(program: Command): void`: `read`, `hash`, `ast`, `edit`, `intent`, `diff`, `verify`, `telemetry`, `provenance`, `mcp`, `maintenance`, `route`, `search`, `skill`.
 - Every command wraps its action in `recordEvent({...})` for telemetry.
-- `shared.ts` holds the flag blocks that were previously copy-pasted across commands: `withProvenance` (`--actor`/`--task-id`/`--reason`, nine commands), `withEditFlags` (the routed-edit block shared by `route-edit` and `batch`), `withPreview` (`--dry-run`/`--include-source`), plus `parseRange` and `parseIntFlag`. Helpers **wrap** a Commander chain rather than being chained onto it, and append their options last so `--help` order is unchanged.
-- Subcommands: `read-many`, `read-hash`, `replace-hash`, `grep-many`, `symbol-lookup-many`, `ast *`, `diff *`, `route-edit`, `batch`, `intent`, `verify-changes`, `telemetry *`, `provenance *`, `changesets`, `undo`, `mcp`, `skill install|add`, `doctor`, `config`, `upgrade`, `uninstall`, `route`
+- `shared.ts` holds the command flag blocks (`withProvenance`, `withEditFlags`, `withPreview`), `parseIntFlag`/`parsePolicyFlag`, and direct-edit lock/CAS helpers; `parseRange` lives in `src/core/cli-args.ts` so the MCP registry shares the exact same parser. Helpers **wrap** a Commander chain rather than being chained onto it, and append their options last so `--help` order is unchanged.
+- Subcommands: `read-many`, `read-hash`, `replace-hash`, `grep-many`, `symbol-lookup-many`, `ast *`, `diff *`, `route-edit`, `batch`, `intent`, `verify-changes`, `telemetry *`, `provenance *`, `changesets`, `undo`, `mcp`, `search`, `skill install|add`, `doctor`, `config`, `upgrade`, `uninstall`, `route`
 
 #### `src/core/resolve-content.ts` — CLI Content Arguments
 - `resolveContent(val)`: `@path` reads the file, anything else is literal. An explicit empty string is a deletion, so only `undefined` short-circuits ([#40](../../issues/40)). Single definition, shared by `route-edit` and `batch`.
@@ -140,7 +140,7 @@ highest-frequency operations.
   - Computes SHA-256 of target file content
   - Matches against provided hash
   - If match: performs the replacement at byte range
-  - If stale: auto-recovers by re-reading the file
+  - If stale: a range anchor relocates when exactly one same-width window matches (`stale: true`, `retries: 1`, `relocatedTo`); whole-file or ambiguous/absent matches refuse with `STALE_ANCHOR`/`AMBIGUOUS_ANCHOR`. `--no-recover` disables relocation.
   - Returns `{ success, stale, newHash?, fileHash?, newRange?, error? }`
   - Reads the file once: the decoded raw text is reused to encode the write and
     to snapshot the pre-edit bytes, instead of re-reading the target three
@@ -213,6 +213,12 @@ highest-frequency operations.
   reached; roots are sorted once and the column regex compiled once per call.
 - `symbolLookupMany(paths, names)`: Regex-based symbol definition search
 - Compact, deterministic output
+
+#### `src/core/search.ts` — Optional Workspace Search
+- `search(query, paths, { engine, sourceGlobs, root, zgBin })` prefers an installed
+  `zg` (zvec-grep) binary when configured/available, filters hits by source globs,
+  validates index presence, and degrades to `grepMany` parity results. `--engine off`
+  returns empty results without spawning anything. See `docs/zvec-grep-integration.md`.
 
 #### `src/intent.ts` — Intent-Based Editing (M5)
 - Parses structured intents (e.g., `{"operation":"add-parameter","symbol":"fn","param":{"name":"x"}}`)
@@ -308,8 +314,12 @@ highest-frequency operations.
 - `assertWritable(path, opts)`: resolves symlinks, then requires the target to sit
   inside the project root (or an explicitly allowed root). Otherwise `PATH_DENIED`.
 - Hard deny-list that no option can override: `~/.ssh`, `~/.aws`, `~/.gnupg`,
-  `/etc`, shell startup files, and HashPilot's own telemetry log. Deny targets are
-  themselves realpath-resolved (on macOS `/etc` is a symlink to `/private/etc`).
+  `~/.claude`, `~/.config/hashpilot`, `~/.agentic-tools`, `/etc`, shell/tool config
+  files (`.zshrc`, `.bashrc`, `.profile`, `.netrc`, `.npmrc`, `.gitconfig`), and
+  HashPilot's own telemetry log. Deny targets are themselves realpath-resolved (on
+  macOS `/etc` is a symlink to `/private/etc`) and also checked lexically against the
+  raw target. `hashpilot skill install` is the single enumerated exception: it writes
+  only its own `SKILL.md` paths and accepts no caller-supplied target.
 - Widened by `allowedRoots` in config or `--allowed-root`; disabled by `--allow-outside-root`.
 - The resolved hard-deny list is cached per `homedir()` and project-root lookups
   are cached per lexical directory; both caches are invalidated by
@@ -604,13 +614,13 @@ sequenceDiagram
 #### `src/config.ts` — Layered Configuration
 - Merge priority: env var → CLI flag → project `.hashpilot.json` → global `~/.config/hashpilot/config.json` → defaults
 - Route policies can override routing per language or per operation; `null` in an override map unsets an inherited entry
-- Config schema validated at load time
+- Invalid JSON or a missing explicit `--config` path is reported via `CONFIG_PARSE_ERROR`/`CONFIG_NOT_FOUND` warnings instead of throwing; route policies and config layers merge with `null` unsets.
 - Every `loadConfig` returns a deep clone — no returned config shares nested objects with the defaults or with a previous call, so a long-lived host (MCP server, library embedding) cannot leak one caller's mutation into the next
 
 #### `src/doctor.ts` — Installation Health Check
 - Verifies: core files exist, CLI is on PATH, config is valid
 - Checks adapter integrations: Claude Code, OpenCode, Pi — all `skip` when absent, since nobody runs every host
-- Probes every tree-sitter binding (`probeParsers`, `ast-edit.ts`). `getParser()` swallows load errors and the router silently downgrades AST → diff, so this is the only place a broken native build is visible before edit quality drops (#46)
+- Probes every tree-sitter binding (`probeParsers`, `ast-edit.ts`). `getParser()` returns `null` on load errors and the router records a `ROUTE_FALLBACK` warning before downgrading AST → diff; `doctor` reports the real error and remediation.
 - Reports: `installMode`, `summary {pass,fail,warn,skip}`, `versions {hashpilot,bun,node}`, `parsers[]`, `configPaths`, and a `remediation` command on every failure
 - **Install-mode scoping** (`detectInstallMode`): `installed` (under `~/.agentic-tools`), `package` (a `node_modules` tree), or `source` (a working checkout). The `~/.agentic-tools` layout checks report `skip` outside an installed copy — without this, `bun run src/cli.ts doctor` in CI would fail on an install that was never meant to exist there
 - **Health**: `healthy` is `fail === 0`. A `skip` means "does not apply here", not "broken"; requiring every check to `pass` marked a good install unhealthy whenever the user had no config file (#46)
@@ -622,14 +632,13 @@ sequenceDiagram
 - `editMany` acquires sorted locks up front, applies edits through
   `mapWithConcurrency` (default 8; `concurrency` option), and preserves result
   order and summary counts; `editManySerial` stays sequential.
-- `editMany(operation, files)`: Same edit applied to many files in parallel
-- `editManySerial(operation, files)`: Serial execution for dependent operations
-- Parallel mode uses `Promise.all` for concurrent file processing
+- `editMany(params, { concurrency? })` / `editManySerial(params)`: same edit across many files.
+- Parallel mode uses the bounded `mapWithConcurrency` helper (default 8) instead of unbounded `Promise.all`.
 
 #### `src/core/operations.ts` — Operation Registry (#25)
 - One declarative list of every operation both front doors expose: name, CLI command, params, and handler
 - MCP tool schemas are generated from it, so the MCP surface cannot silently drift from the documented CLI
-- Every handler delegates to `routeEdit`, so an MCP caller gets the same locking, compare-and-swap, snapshot, and provenance guarantees a CLI caller does
+- Every mutating edit handler delegates to `routeEdit`, so an MCP caller gets the same locking, compare-and-swap, snapshot, and provenance guarantees a CLI caller does; read/search/verify handlers call their core entry points directly
 - `tests/operations-parity.test.ts` drives the real Commander `--help` tree and asserts every registry param exists as a real CLI flag or argument
 
 #### `src/mcp/server.ts` — MCP Server (#25)
@@ -640,8 +649,8 @@ sequenceDiagram
 - `hashpilot mcp --stdio` owns stdout for the whole process — it is the one command that emits no JSON envelope
 - Host setup: [INTEGRATION-MCP.md](INTEGRATION-MCP.md)
 
-#### `src/index.ts` — Barrel File
-- Re-exports all public API surface from core modules
+#### `src/core/index.ts` — Barrel File
+- Re-exports the public API surface from core modules.
 
 ---
 
@@ -756,24 +765,25 @@ sequenceDiagram
 ```json
 {
   "routePolicy": {
-    "languageOverrides": {
-      "python": "hash",
-      "javascript": "ast"
-    },
-    "operationOverrides": {
-      "add-import": "diff",
-      "replace-body": "ast"
-    },
+    "languageOverrides": { "python": "hash", "javascript": "ast" },
+    "operationOverrides": { "add-import": "diff", "replace-body": "ast" },
     "conflictResolution": "operation"
   },
   "telemetry": {
     "enabled": true,
-    "logDir": "~/.agentic-tools/logs"
+    "maxFileSize": 10485760,
+    "maxRotatedFiles": 10,
+    "retentionDays": 30,
+    "maxRecordBytes": 4096
   },
   "provenance": {
-    "enabled": true,
-    "storageDir": "~/.agentic-tools/provenance"
-  }
+    "defaultActor": "claude",
+    "maxContextLength": 500,
+    "captureDiffs": false
+  },
+  "snapshots": { "enabled": true, "maxChangeSets": 200, "maxAgeDays": 7 },
+  "search": { "engine": "auto", "sourceGlobs": ["*.ts", "*.js", "*.py"], "zgBin": null },
+  "allowedRoots": []
 }
 ```
 
@@ -795,6 +805,8 @@ HashPilot integrates with three coding agent platforms via the [Adapter Contract
 | **Claude Code** | CLAUDE.md injection | `~/.claude/CLAUDE.md` + agent bindings |
 | **OpenCode** | Skill + subagent | `~/.config/opencode/skills/hashpilot/` + `~/.config/opencode/agent/hashpilot.md` |
 | **Pi** | Native extension | `~/.pi/agent/extensions/hashpilot.ts` + 7 custom tools |
+| **Any MCP host** | MCP server | `hashpilot mcp --stdio` (typed tools from `operations.ts`) |
+| **Any agent** | `hashpilot skill install` | project/global `SKILL.md` for Claude, OpenCode, or Pi |
 
 Each adapter teaches the agent to use `hashpilot` commands instead of raw file editing.
 
@@ -805,7 +817,8 @@ Each adapter teaches the agent to use `hashpilot` commands instead of raw file e
 ### Event Schema
 ```json
 {
-  "ts": "2026-06-11T20:12:45Z",
+  "timestamp": "2026-12-25T00:00:00.000Z",
+  "sessionId": "uuid",
   "operation": "replace-hash",
   "route": "hash",
   "file": "src/main.ts",
@@ -819,35 +832,40 @@ Each adapter teaches the agent to use `hashpilot` commands instead of raw file e
 ```
 
 ### Health Thresholds
-| Metric | Warning | Critical |
-|--------|---------|----------|
-| Stale-anchor rate | >10% | >25% |
-| Diff fallback rate | >15% | >30% |
-| Verify failure rate | >5% | >15% |
-| Per-language failure | >10% | >20% |
+| Metric | Warning threshold |
+|--------|-------------------|
+| Stale-anchor rate | >10% of `replace-hash` events |
+| Diff fallback rate | >10% of all events |
+| Verify failure rate | >20% of `verify-changes` events |
+| Per-language failure | >30% when a language has ≥3 operations |
+| Telemetry store size | >100 MB on disk |
 
 ### Trend Tracking
-Health reports compare the current window against the previous window (same duration). Worsening trends are flagged even if absolute rates are below thresholds.
+Health reports compare the current window against the previous window (same duration), reporting delta counts/rates, new vs resolved warnings, and per-language failure-rate regressions.
 
 ---
 
 ## Error Handling
 
 ### Error Codes
-| Code | Meaning | Recovery |
-|------|---------|----------|
-| `PARSE_ERROR` | Could not parse file | Fall back to hash route |
-| `SYMBOL_NOT_FOUND` | Symbol not in tree | Fall back to hash route |
-| `STALE_ANCHOR` | Hash mismatch (file changed) | Auto-recover: re-read and retry |
-| `FILE_NOT_FOUND` | File does not exist | Return error to agent |
-| `UNSUPPORTED_LANGUAGE` | AST not available | Fall back to hash route |
-| `AMBIGUOUS_MATCH` | Diff found N > 1 matches | Return disambiguation hints |
-| `VERIFY_FAILED` | Post-edit verification failed | Auto-revert (if configured) |
+The full current `ErrorCode` enum is documented in [ADAPTER-CONTRACT.md](ADAPTER-CONTRACT.md#error-handling) and mirrored in `schema/hashpilot-envelope.schema.json`. Common cases:
+
+| Code | Meaning | Typical recovery |
+|------|---------|------------------|
+| `PARSE_ERROR` | Input or result does not parse | Fix the syntax, or use another tier |
+| `SYMBOL_NOT_FOUND` / `AMBIGUOUS_SYMBOL` | Symbol absent or multi-bound | Verify the name; scope or use hash tier |
+| `STALE_ANCHOR` / `AMBIGUOUS_ANCHOR` | Anchor mismatch / multiple relocation candidates | Re-read, retry with the fresh hash (or `--no-recover`) |
+| `LOCK_TIMEOUT` | Another writer holds the advisory lock | Wait and retry |
+| `DUPLICATE_MATCH` | Diff content matched more than once | Provide more context |
+| `FILE_NOT_FOUND` / `READ_FAILED` / `WRITE_FAILED` / `PATH_DENIED` | Filesystem/boundary failure | Check path, permissions, `allowedRoots` |
+| `VERIFY_FAILED` / `VERIFY_TIMEOUT` / `VERIFY_NO_CHECKS` | Verification outcome | Inspect verify output; timeout/skip never reverts |
+| `SKILL_EXISTS` | Skill target differs and `--force` was omitted | Re-run with `--force` |
+| `UNKNOWN` / `INTERNAL_ERROR` | Unmapped failure / HashPilot bug | Report with command and envelope |
 
 ### Recovery Strategy
-- **Stale anchors:** Re-read the file, compute new hash, retry the edit. If still stale, report error.
-- **Failed verifies:** If `--revert-on-fail` is set, undo the edit. Otherwise, return error with verify output.
-- **Parse errors:** Router automatically falls back down the tier (AST → Hash → Diff).
+- **Stale anchors:** Re-read the file, compute the new hash, retry. A stale range anchor relocates only when exactly one same-width window matches; `--no-recover` forces refusal.
+- **Failed verifies:** With `--revert-on-failure`, failed checks restore originals; a timeout or `VERIFY_NO_CHECKS` verdict never reverts.
+- **Parse errors:** AST edits refuse broken input/output; hash and diff edits get the post-parse check when a parser exists. Protocol guidance is in `error.recovery`.
 
 ---
 
@@ -904,8 +922,8 @@ Every deploy to GitHub Pages **must** be verified with browser automation:
 5. **Every PR that touches `src/`:** Confirm that README.md and/or ARCHITECTURE.md reflects the change.
 6. **After every deploy:** Browser-verify the live site (see Post-Deploy Verification above).
 
-The CI check `docs-verify` enforces rule 5 — if `src/` files change but neither landing nor design doc changes, the PR fails.
+`bun test` and `bun run lint:docs` keep the CLI quickref and ROADMAP in sync; update README/ARCHITECTURE whenever behavior described here changes.
 
 ---
 
-_Last updated: 2026-08-20_
+_Last updated: 2026-12-25 (v4.10.0)_

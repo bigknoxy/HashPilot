@@ -18,7 +18,7 @@
 Landing page: **[https://bigknoxy.github.io/HashPilot/](https://bigknoxy.github.io/HashPilot/)**
 Architecture: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** · MCP setup: **[docs/INTEGRATION-MCP.md](docs/INTEGRATION-MCP.md)** · CLI reference: **[docs/CLI-QUICKREF.md](docs/CLI-QUICKREF.md)** · Roadmap & backlog: **[ROADMAP.md](ROADMAP.md)**
 
-Every edit is anchored by a SHA-256 hash — not a fragile line number or a fuzzy text match. If the hash matches, you're editing the right content. No guessing, no retries, no silent corruption.
+Every edit is verified: hash and diff edits are anchored by SHA-256 or exact content checks, and AST edits are parse-gated before and after. If the hash doesn't match, nothing changes. No guessing, no silent corruption.
 
 ---
 
@@ -55,7 +55,7 @@ You're editing files fundamentally differently than a human. You don't have an I
 |------------------|-------------|----------|
 | SHA-256 anchors | Target content by its fingerprint — not a line number | **Agents** — never edit the wrong content |
 | 3-tier routing | AST → Hash → Diff. Auto-selects the best strategy per file+op | **Agents** — one command, right tool |
-| Stale recovery | Detects out-of-date edits and re-applies transparently | **Agents** — survive race conditions |
+| Stale-anchor safety | Detects out-of-date anchors; relocates only when the match is unambiguous, otherwise refuses | **Agents** — survive race conditions without silent overwrites |
 | Intents (M5) | `"Add a parameter to processData"` → discovers call sites, plans, executes | **Agents** — multi-file refactors in one shot |
 | Verification bundling | Run formatter + linter + typechecker + tests in one command | **Developers** — know it works |
 | Provenance | `provenance query src/utils.ts` shows edit history per line | **Teams** — audit trail for AI changes |
@@ -142,16 +142,18 @@ runtime support matrix below).
 
 **What you get, and what you don't.** The npm install is the whole CLI, including
 the MCP server — every command works, `doctor` reports `installMode: "package"`,
-and the `~/.agentic-tools` layout checks are skipped rather than failed. What it
-does *not* do is write into your agents' config files: the adapter integrations
-for **Claude Code**, **OpenCode**, and **Pi** are injected by the installer, not
-by npm.
+and the `~/.agentic-tools` layout checks are skipped rather than failed. It does
+not inject the legacy installer integrations (the CLAUDE.md section, OpenCode
+subagent, or Pi extension), but you can install the concise agent skill from the
+npm CLI itself with `hashpilot skill install --global --agent all` (or project
+scope without `--global`).
 
 | | `curl … install.sh` | `npm i -g @bigknoxy/hashpilot` |
 |---|---|---|
 | CLI + MCP server | ✅ | ✅ |
 | Auto-installs Bun | ✅ | ❌ (must already be on PATH) |
-| Claude Code / OpenCode / Pi adapters | ✅ | ❌ — run `bun run install-cli` from a checkout, or configure the MCP server directly |
+| Claude Code / OpenCode / Pi legacy integrations | ✅ | ❌ (use `hashpilot skill install` for skills, or configure MCP) |
+| Concise `SKILL.md` install | ✅ (and `hashpilot skill install`) | ✅ `hashpilot skill install` |
 | Version pinning / `npx` | ❌ | ✅ |
 
 For MCP clients, point at the binary and skip the adapters entirely — see
@@ -276,7 +278,7 @@ than the vacuous `"pass"` it used to return over an empty check set.
   ┌──────────────────────┐
   │  2. Hash Route       │  ◄── SHA-256 anchored replacement
   │  (any file)          │      replace-hash with stale-anchor
-  │                      │      detection + auto-recovery
+  │                      │      detection + unique relocation or refusal
   └──────────┬───────────┘
              │ no hash provided
              ▼
@@ -313,23 +315,22 @@ HashPilot ships a benchmark harness so its safety claims are checkable rather
 than asserted. `bun run bench` replays every case in [`bench/`](bench/) through
 the real routing entry point and classifies the result.
 
-**Baseline — harness v1, HashPilot v4.3.2, 23 cases:**
+**Baseline — harness v1, HashPilot v4.10.0, 42 cases:**
 
 | Metric | Value |
 |--------|-------|
-| Correct | 15 |
-| Correct refusals (ambiguous / stale / unparseable input, refused untouched) | 6 |
+| Correct | 32 |
+| Correct refusals (ambiguous / stale / unparseable input, refused untouched) | 10 |
 | False refusals | 0 |
-| **Silent corruption** — reported success, wrong bytes on disk | **2 (8.7%)** |
-| Correctness rate (excludes correct refusals) | 88.2% |
+| **Silent corruption** — reported success, wrong bytes on disk | **0 (0.0%)** |
+| Correctness rate (excludes correct refusals) | 100% |
 
-Both silent-corruption cases are grouped-import handling on the AST tier
+All 42 cases are green across AST (24/24), hash (9/9), and diff (9/9). The suite
+still includes regression guards for the earlier grouped-import defects
 ([#102](https://github.com/bigknoxy/HashPilot/issues/102),
-[#103](https://github.com/bigknoxy/HashPilot/issues/103)) and are committed as
-red regression guards. The hash and diff tiers are at 100% across their cases,
-including stale-anchor refusal, anchor relocation, ambiguous-content refusal, and
-unified-diff reserved tokens (`---`, `+++`, `@@`) appearing as ordinary file
-content.
+[#103](https://github.com/bigknoxy/HashPilot/issues/103)), stale-anchor refusal,
+anchor relocation, ambiguous-content refusal, and unified-diff reserved tokens
+(`---`, `+++`, `@@`) appearing as ordinary file content.
 
 **Silent corruption is the number that matters.** An apply-success rate counts an
 edit that "succeeded" while quietly deleting three imports as a win; this harness
@@ -364,7 +365,7 @@ diffable, and CI fails on any case that regresses from green.
 
 | Command | What It Does |
 |---------|-------------|
-| `replace-hash <file> <hash> <content>` | Replace content identified by SHA-256 hash (auto-recovers on stale anchor) |
+| `replace-hash <file> <hash> <content>` | Replace content identified by SHA-256 hash. `--range N:M` is 1-indexed inclusive; a stale range anchor relocates only when exactly one matching window exists, otherwise it refuses. Direct edits take the advisory lock and CAS path; `--no-recover` disables relocation. |
 
 ### Undo
 
@@ -392,8 +393,8 @@ Retention defaults to 200 changeSets / 7 days, configurable under `snapshots` in
 | `ast find-symbols <file>` | List all symbols (functions, classes, variables), with 1-indexed `startLine`/`endLine`/`startColumn`/`endColumn` (matching the hash tier's `range`) alongside the raw 0-indexed tree-sitter `startRow`/`endRow`/`startCol`/`endCol`. Returns `{ symbols, truncated }`; the walk is bounded at depth 200, and `truncated: true` (plus a `SEARCH_TRUNCATED` warning) means symbols nested deeper were not visited |
 | `ast rename-symbol <file> <old> <new>` | Rename a symbol and all its references within **one file**, binding-aware — refuses with `AMBIGUOUS_SYMBOL` (exit `2`) when the name binds more than one symbol (a shadowed local, a foreign import, or a duplicate declaration) |
 | `ast replace-body <file> <symbol> <body>` | Replace a function/method body. The body is **statements only** — no surrounding braces, no leading indentation; the command owns both and re-indents each line to the symbol. Passing either back is silent: the file still parses (#108) |
-| `ast add-import <file> <spec>` | Add an import with grouped-import merging. The spec is parsed as source, so the module path is quoted: `'{ Foo } from "./bar"'`; unquoted is a `PARSE_ERROR` (#109) |
-| `ast remove-import <file> <spec>` | Remove an import statement |
+| `ast add-import <file> <spec>` | Add an import with grouped-import merging. Full import clauses quote the module path (`'{ Foo } from "./bar"'`); a bare module name in TS/JS is a side-effect import (`import "fs";`). CommonJS `.cjs` files get `require` syntax automatically |
+| `ast remove-import <file> <spec>` | Remove a binding or an entire import statement. Matching is token-based (bare name, module path, or full clause); surviving bindings are rewritten |
 | `ast insert-before <file> <symbol> <content>` | Insert content before a named symbol. Only declarations anchor an insertion — a name that is only a parameter or import specifier is refused, and an ambiguous name lists every candidate. Content is indented to match the anchor |
 | `ast insert-after <file> <symbol> <content>` | Insert content after a named symbol (same anchor rules and indentation as `insert-before`) |
 
@@ -414,7 +415,7 @@ demoted large files to the diff route.
 | Command | What It Does |
 |---------|-------------|
 | `diff generate <file> <old> <new>` | Generate a unified diff |
-| `diff apply <file> --patch <patch>` | Apply a patch with fuzzy matching (`--fuzzy 0` = strict: exact offset and content). An ambiguous window — context matching more than once within `--fuzzy` lines — is refused with every candidate line named, and each applied hunk reports `expectedAt` / `appliedAt` / `offset` so a hunk that slid is visible |
+| `diff apply <file> --patch <patch>` | Apply a patch with fuzzy matching (`--fuzzy 0` = strict: exact offset and content). Takes the advisory lock and CAS guard; an ambiguous window is refused with every candidate line named, and each applied hunk reports `expectedAt` / `appliedAt` / `offset` so a hunk that slid is visible |
 
 ### Multi-File & Intents
 
@@ -448,7 +449,7 @@ apply only the steps it could compute.
 | `provenance query <file> [line]` | Edit history for a file (like `git blame` for agent edits) |
 | `provenance changeset <id>` | All edits in a changeSet |
 
-> All commands accept `--actor`, `--task-id`, and `--reason` for provenance tracking. Every command outputs structured JSON.
+> Edit commands accept `--actor`, `--task-id`, and `--reason` for provenance tracking (read/search/telemetry queries are not edits). Every command outputs the apiVersion 1 JSON envelope (except raw modes such as `diff generate --raw` and JSON-RPC stdio for `mcp`).
 
 ---
 
@@ -495,9 +496,10 @@ Every command writes the same JSON shape to stdout, so an adapter has one parse 
 
 - `data` — the per-command payload (what used to sit at the top level).
 - `error` — `null` when `ok`, else `{ code, message, recovery? }`. Branch on `code`, never on `message`.
-- `warnings` — non-fatal notices: `ROUTE_FALLBACK` (the edit was downgraded to a less safe
-  route), `ANCHOR_RELOCATED` (the anchor moved and the edit landed elsewhere),
-  `TELEMETRY_LOG_CORRUPT`, `VERIFY_NO_CHECKS` (`verify-changes` ran no check at all — see below).
+- `warnings` — non-fatal notices: `ROUTE_FALLBACK`, `ANCHOR_RELOCATED`,
+  `SEARCH_TRUNCATED`, `TELEMETRY_LOG_CORRUPT`, `SNAPSHOT_INDEX_CORRUPT`,
+  `VERIFY_NO_CHECKS`, `CONFIG_NOT_FOUND`, and `CONFIG_PARSE_ERROR`. Each carries
+  `{ code, message, ... }`; see `docs/ADAPTER-CONTRACT.md`.
 - `ok` is derived from the exit code below, so the two never disagree.
 
 Schema: [`schema/hashpilot-envelope.schema.json`](schema/hashpilot-envelope.schema.json).
@@ -518,8 +520,8 @@ without parsing text.
 | `0` | Success | Continue |
 | `1` | Usage error — bad arguments, denied path, unsupported operation | Fix the invocation |
 | `2` | Edit failed | Try another route or report |
-| `3` | Stale anchor / precondition failed | **Retryable:** re-read and retry with the fresh hash |
-| `4` | Verification failed (format/lint/test) | Inspect the verify output |
+| `3` | Stale anchor / precondition failed (including `LOCK_TIMEOUT`) | **Retryable:** re-read and retry with the fresh hash, or wait for the held lock and retry |
+| `4` | Verification failed, timed out, or ran no checks (`VERIFY_FAILED`/`VERIFY_TIMEOUT`/`VERIFY_NO_CHECKS`) | Inspect the verify output; a timeout is not a failure and never reverts |
 | `5` | I/O error | Check the path and permissions |
 | `70` | Internal error | File a bug |
 
@@ -542,16 +544,15 @@ Every `fail` carries a `remediation` string: the exact command that fixes it.
 
 ```console
 $ hashpilot --format text doctor
-HashPilot 4.4.18 — ✓ healthy (installed install)
-  pass 18  fail 0  warn 0  skip 0
+HashPilot 4.10.0 — ✓ healthy (source install)
+  pass 4  fail 0  warn 0  skip 13
   ✓ ast-parsers: All 6 tree-sitter parsers load
   ...
 ```
 
-The `ast-parsers` check is the one that catches a class of silent failure:
-`getParser()` swallows tree-sitter load errors and the router then quietly
-downgrades AST edits to diff, so a broken native build shows up only as
-mysteriously worse edits. `doctor` probes every language and reports the real
+The `ast-parsers` check catches a class of silent failure: `getParser()` returns
+`null` on tree-sitter load errors and the router logs a `ROUTE_FALLBACK` warning
+before downgrading AST edits. `doctor` probes every language and reports the real
 error, with `bun install` as the remediation.
 
 ---
@@ -571,10 +572,13 @@ hashpilot --allow-outside-root ...                              # disable contai
 ```
 
 Some locations are **never** writable, and neither `allowedRoots` nor
-`--allow-outside-root` re-enables them: `~/.ssh`, `~/.aws`, `~/.gnupg`, `/etc`,
-shell startup files (`~/.zshrc`, `~/.bashrc`, `~/.profile`), and HashPilot's own
-telemetry log. Symlinks are resolved before the check, so a link inside the
-project that points outside it is still refused.
+`--allow-outside-root` re-enables them: `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.claude`,
+`~/.config/hashpilot`, `~/.agentic-tools`, `/etc`, shell/tool config files
+(`~/.zshrc`, `~/.bashrc`, `~/.profile`, `~/.netrc`, `~/.npmrc`, `~/.gitconfig`), and
+HashPilot's own telemetry log. Symlinks are resolved before the check, so a link
+inside the project that points outside it is still refused. The one explicit
+exception is `hashpilot skill install`, which writes only its enumerated `SKILL.md`
+paths (including `~/.claude`) and accepts no caller-supplied target path.
 
 ---
 
@@ -694,7 +698,7 @@ All adapters follow the [Adapter Contract](docs/ADAPTER-CONTRACT.md) — a machi
 └──────────────────────────────────────────────────────────────┘
 ```
 
-**Key Modules:** `cli.ts` (entry), `router.ts` (dispatch), `ast-edit.ts` (tree-sitter), `hash-edit.ts` (SHA-256), `diff-engine.ts` (LCS), `read.ts`, `grep.ts`, `intent.ts` (M5), `plan-executor.ts`, `verify.ts`, `provenance.ts`, `telemetry.ts`, `config.ts`, `batch-edit.ts`, `doctor.ts`.
+**Key Modules:** `cli.ts` (entry), `router.ts` (dispatch), `ast-edit.ts` (tree-sitter), `hash-edit.ts` (SHA-256), `diff-engine.ts` (LCS + lock/CAS), `read.ts`, `grep.ts`, `search.ts`, `intent.ts` (M5), `plan-executor.ts` (locks + CAS), `verify.ts`, `provenance.ts`, `telemetry.ts`, `config.ts`, `batch-edit.ts`, `paths.ts` (write boundary), `snapshot.ts` (undo store), `locking.ts`, `skill-install.ts`, `operations.ts`, `mcp/server.ts`, `doctor.ts`.
 
 For deep design rationale, module internals, data flow, and all architecture decisions, see the **[design doc](docs/ARCHITECTURE.md)**.
 
@@ -781,7 +785,7 @@ MIT — see [LICENSE](LICENSE).
 
 Active development. Core editing engine, AST operations, telemetry, and all three adapter integrations are production-ready. Intent-based editing (M5) and provenance tracking (M6) are available as preview features.
 
-**Docs policy:** The landing page (README.md) and [design doc](docs/ARCHITECTURE.md) are living documents. Every PR that touches `src/` must update one or both. Every deploy is verified with browser automation. See the CI check `docs-verify`.
+**Docs policy:** The landing page (README.md) and [design doc](docs/ARCHITECTURE.md) are living documents. `bun run lint:docs` (also exercised by `bun test`) keeps `docs/CLI-QUICKREF.md` and `ROADMAP.md` synced; the GitHub Pages workflow browser-verifies the deployed site after publishing.
 
 **Agent quick reference:** [docs/CLI-QUICKREF.md](docs/CLI-QUICKREF.md) is the one page an agent should read before invoking the CLI — every command, flag, output shape, exit code, and the gotchas that otherwise cost a guess-and-retry loop. Its command reference is generated from the CLI's own `--help`, and `bun run lint:docs` (run in CI and by `bun test`) fails if the doc drifts from the binary or if `ROADMAP.md` grows a duplicate or out-of-order row.
 
@@ -793,4 +797,6 @@ Latest release — [Release notes](https://github.com/bigknoxy/HashPilot/release
 ### Environment Variables
 - `HASHPILOT_TELEMETRY`: set to `0`/`false`/`off`/`no` to disable telemetry logging. Overridden by `--no-telemetry`.
 - `HASHPILOT_ROUTE_POLICY`: JSON route policy, highest-priority config layer.
+- `ZG_BIN`: optional path to the `zg` binary for `hashpilot search`.
+- `HASHPILOT_VERIFY_BASELINE_DIR`: optional override for the verification baseline cache directory.
 <!-- agent-skills:doc-keeper:end -->

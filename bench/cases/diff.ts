@@ -45,7 +45,6 @@ export const diffCases: BenchCase[] = [
       newContent: "--- replaced\n+++ replaced\n@@ replaced",
     },
     expected: ["intro", "--- replaced", "+++ replaced", "@@ replaced", "outro", ""].join("\n"),
-    knownIssue: 32,
     tags: ["diff", "reserved-tokens"],
   },
   {

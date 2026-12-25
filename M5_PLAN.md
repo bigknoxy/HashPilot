@@ -1,3 +1,11 @@
+> **Status (v4.10.0): historical design plan.** What actually shipped is
+> `hashpilot intent <json>` with structured intents only (no free-form NLP, no LSP
+> layer): supported operations are `add-parameter` and `rename-exported-symbol`;
+> `remove-parameter` is explicitly rejected with `UNSUPPORTED_OPERATION`, and
+> `extract-function` / `change-return-type` were never implemented. Reference
+> discovery uses the tree-sitter + grep fallback, with an LSP tier still tracked
+> as issue #36. The command examples below use the current `hashpilot` binary.
+
 # M5: Intelligent Edit Planning — Steve Jobs Approved
 
 ## The One Thing
@@ -7,7 +15,7 @@
 The agent says what it wants. HashPilot does everything else. No flags. No routing. No file lists. One command:
 
 ```
-structured-edit intent "Add a timeout parameter to fetchUser"
+hashpilot intent "Add a timeout parameter to fetchUser"
 ```
 
 Three seconds later: 43 files changed, signatures updated, call sites fixed, imports resolved, tests green. The agent never knows which files were touched.
@@ -43,7 +51,7 @@ Three layers, all hidden from the user:
   "Add a timeout parameter to fetchUser"
   → { operation: "add-parameter", symbol: "fetchUser", param: { name: "timeout", type: "number" } }
   ```
-- Supported M5 intents: `add-parameter`, `remove-parameter`, `extract-function`, `change-return-type`, `rename-exported-symbol`
+- Intents as designed: `add-parameter`, `remove-parameter`, `extract-function`, `change-return-type`, `rename-exported-symbol` (shipped subset: `add-parameter`, `rename-exported-symbol`; the rest are not implemented).
 - Uses the existing `findProjectRoot` + `detectTools` to know the project context
 
 ### Layer 2 — Reference Discovery (`src/core/lsp-client.ts`)
@@ -85,7 +93,7 @@ Three layers, all hidden from the user:
 ## The Launch Demo
 
 ```
-$ structured-edit intent "Add a dryRun option to publishRelease and thread it
+$ hashpilot intent "Add a dryRun option to publishRelease and thread it
   through every caller that passes an opts object"
 
 Analyzing intent... done.
@@ -114,7 +122,7 @@ That's the demo where the room goes silent.
 - Layer 1: Intent parser with 5 structured intents (no free-form NLP)
 - Layer 2: LSP client for TypeScript/JavaScript only (tsserver)
 - Layer 3: Sequential plan executor with rollback
-- One command: `structured-edit intent <json-string>` (structured intent, not free text yet)
+- One command: `hashpilot intent <json-string>` (structured intent, not free text yet)
 - Fallback to grep-based reference discovery if tsserver unavailable
 
 ### Phase 2: Natural Language (M5.X follow-up)
@@ -131,4 +139,4 @@ That's the demo where the room goes silent.
 2. Zero call sites missed (LSP guarantees semantic completeness)
 3. Failed edits roll back cleanly
 4. Existing 192 tests still pass
-5. Smoke: `structured-edit intent '{"operation":"add-parameter","symbol":"verifyChanges","file":"src/core/verify.ts","param":{"name":"debug","type":"boolean","default":"false"}}'` — updates signature + all call sites + tests
+5. Smoke: `hashpilot intent '{"operation":"add-parameter","symbol":"verifyChanges","file":"src/core/verify.ts","param":{"name":"debug","type":"boolean","default":"false"}}'` — updates signature + all call sites + tests

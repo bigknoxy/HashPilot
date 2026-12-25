@@ -20,7 +20,7 @@ is the fallback for hosts without MCP support, and for shell and CI use.
 ## Install
 
 ```bash
-npm install -g hashpilot     # or: bun add -g hashpilot
+npm install -g @bigknoxy/hashpilot     # or: bun add -g @bigknoxy/hashpilot
 hashpilot doctor             # confirm the install is healthy
 ```
 
@@ -124,15 +124,17 @@ CLI surface is verified against — the two cannot drift.
 | `replace_body` | AST | Swap a function body, keep the signature. |
 | `add_import` / `remove_import` | AST | Imports, in the language's own style. |
 | `insert_before` / `insert_after` | AST | Code anchored to a symbol, not a line number. |
-| `replace_hash` | Hash | Verified replacement — refuses if the file changed since you read it. |
+| `replace_hash` | Hash | Verified replacement — refuses if the file changed since you read it, or relocates a uniquely moved range. |
 | `replace_content` | Diff | Exact-match fallback; refuses on an ambiguous match. |
 | `route_edit` | auto | Any operation, letting HashPilot pick the strongest tier available. |
 
 ### Verification
 
 `verify_changes` runs the project's own formatter, linter, type checker, and
-tests, scoped to the files you edited. Pass `useBaseline: true` so tests that
-were already failing do not get blamed on your edit.
+tests, scoped to the files you edited. Pass `autoDetect: true` or explicit tool
+fields to request checks (no checks → `overall: "skipped"`, `VERIFY_NO_CHECKS`),
+and `useBaseline: true` so tests that were already failing do not get blamed on
+your edit.
 
 Every mutating tool accepts `dryRun`, plus `actor`, `taskId`, and `reason` for
 provenance — the same fields the CLI records, queryable afterwards with

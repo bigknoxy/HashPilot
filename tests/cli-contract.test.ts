@@ -193,7 +193,7 @@ describe("docs/CLI-QUICKREF.md", () => {
   test("keeps its hand-written gotchas outside the generated block", () => {
     const doc = readFileSync(QUICKREF, "utf8");
     const prose = doc.slice(0, doc.indexOf("<!-- BEGIN GENERATED"));
-    for (const claim of ["## Gotchas", "bare top-level array", "telemetry show", "exit code"]) {
+    for (const claim of ["## Gotchas", "apiVersion 1 envelope", "inclusive on both ends", "telemetry show", "exit code"]) {
       expect(prose.toLowerCase()).toContain(claim.toLowerCase());
     }
   });

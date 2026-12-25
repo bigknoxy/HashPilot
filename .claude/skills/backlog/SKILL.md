@@ -9,8 +9,8 @@ Every backlog item lives in two places: a GitHub issue and a row in `ROADMAP.md`
 Editing one and not the other is the failure mode this skill exists to prevent —
 it has already produced a duplicated row and an out-of-order table.
 
-`bun run lint:roadmap` is the gate. It is also run in CI (`Docs Verify`) and by
-`bun test`. Never hand-verify what the linter checks.
+`bun run lint:roadmap` is the gate. It is also exercised by `bun test` and CI
+(`Node test`). Never hand-verify what the linter checks.
 
 ## Conventions
 
@@ -23,8 +23,8 @@ it has already produced a duplicated row and an out-of-order table.
   only read.
 - **Item** column is `B<n> — <one-line defect statement>`. `B<n>` continues the
   numbering in `AUDIT-2026-08.md`; new post-audit findings keep counting up.
-- Every issue carries the `audit-2026-08` label, a `P0`–`P3` label, and a
-  milestone. Milestones: `Sprint 1 — Stop the Bleeding`, `Sprint 2 — Foundations`,
+- Every backlog item filed this way carries the `audit-2026-08` label, a `P0`–`P3`
+  label, and a milestone. Milestones: `Sprint 1 — Stop the Bleeding`, `Sprint 2 — Foundations`,
   `Sprint 3 — Parity`, `Sprint 4 — Differentiation`, `Backlog`.
 
 ## Adding an item

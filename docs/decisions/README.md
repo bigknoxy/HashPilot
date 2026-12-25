@@ -25,6 +25,7 @@ Format:
 - **Decision:** `engine="off"` returns `{ engine: "off", hits: [], degraded: false }` without spawning any search process.
 - **Alternatives considered:** (1) grep fallback — rejected because it's misleading; users set `off` to skip search entirely (e.g. when piping into another tool). (2) error — rejected because "off" is a valid configuration, not an error condition.
 - **Consequences:** Tests must assert empty results for `engine=off`, not "some results." Any code that depends on `search` always returning hits must handle the empty case.
+- **Implementation note (v4.8.0, #197):** the shipped `SearchResult` is a union of the zg and grep shapes, so `engine=off` returns `{ engine: "grep", pattern: "", results: [], degraded: false }` (no process spawned) rather than an `engine: "off"` variant.
 
 ## D002: matchesSource uses basename last-dot for extension matching
 

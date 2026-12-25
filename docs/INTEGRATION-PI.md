@@ -66,14 +66,14 @@ hashpilot read-many src/main.ts src/worker.ts
 hashpilot read-hash src/main.ts 42
 
 # Hash-anchored replacement
-HASH=$(hashpilot read-many src/config.py | jq -r '.[0].hash')
+HASH=$(hashpilot read-many src/config.py | jq -r '.data[0].hash')
 hashpilot replace-hash src/config.py "$HASH" "new content"
 
 # AST operations (TypeScript, TSX, JavaScript, Python, Go, Rust)
 hashpilot ast find-symbols src/main.ts
 hashpilot ast rename-symbol src/main.ts oldFunc newFunc
 hashpilot ast replace-body src/main.ts myFunc 'return 42;'
-hashpilot ast add-import src/app.ts '{ Router } from express'
+hashpilot ast add-import src/app.ts '{ Router } from "express"'
 hashpilot ast remove-import src/app.ts './bar'
 
 # Generate and apply unified diffs
@@ -85,7 +85,7 @@ hashpilot route src/main.ts rename-symbol
 hashpilot config
 
 # Batch edit across files
-hashpilot batch add-import src/*.ts --import-spec "{ z } from zod" --dry-run
+hashpilot batch add-import src/*.ts --import-spec '{ z } from "zod"' --dry-run
 
 # Edit provenance
 hashpilot provenance query src/main.ts --human
@@ -140,14 +140,18 @@ View current merged config: `hashpilot config`
 
 ## Stale Anchor Recovery
 
-HashPilot has **auto-recovery** for stale anchors. When the file has changed since the hash was computed, `replace-hash` auto-recovers by applying the edit to the current content and returning `"retries": 1`. This is always safe for full-file replaces.
+HashPilot never silently applies an edit to content the caller did not anchor to.
+When the file has changed since the hash was computed:
 
-If auto-recovery fails or is disabled:
-1. Re-read the file: `hashpilot read-many <file>`
-2. Get the new hash from the response
-3. Retry `replace-hash` with the updated hash
+- a **whole-file** anchor (no `--range`) is refused with `STALE_ANCHOR`;
+- a `--range` anchor relocates only when **exactly one** same-width window in the
+  file matches the old hash, returning `"stale": true` and `"retries": 1`;
+- zero matches → `STALE_ANCHOR`; multiple matches → `AMBIGUOUS_ANCHOR`.
 
-The native `hashpilot_replace_hash` tool surfaces stale-anchor status in its response details (`details.stale`), and the extension handles the result accordingly.
+On `STALE_ANCHOR` (exit 3), re-read the file with `hashpilot read-many <file>` (or
+`read-hash`), take the fresh hash from `.data`, and retry `replace-hash`. Pass
+`--no-recover` to skip relocation entirely. The native `hashpilot_replace_hash`
+tool surfaces stale-anchor status in `details.stale`.
 
 ## Telemetry
 
@@ -196,7 +200,7 @@ hashpilot telemetry clear         # Clear log
 |-------|----------|
 | `hashpilot: command not found` | Add `~/.agentic-tools/bin` to PATH in `~/.bashrc` |
 | `Module not found` errors | Run `bun install` in `~/.agentic-tools/structured-editing/` |
-| Tree-sitter errors | `bun add tree-sitter tree-sitter-typescript` in the structured-editing dir |
+| Tree-sitter errors | Restore locked dependencies: `bun install --frozen-lockfile` in the structured-editing dir; run `hashpilot doctor` to see which parser failed |
 | Pi extension not loading | Check `~/.pi/agent/extensions/hashpilot.ts` exists and has no syntax errors |
 | Tools not appearing | Restart Pi; check `~/.pi/agent/settings.json` doesn't disable extensions |
 | Stale hash errors | Re-read the file with `read-many` or `read-hash` and use the fresh hash |

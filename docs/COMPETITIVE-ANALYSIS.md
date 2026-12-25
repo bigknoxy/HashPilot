@@ -1,12 +1,13 @@
 # HashPilot — Competitive Analysis
 
-**Date:** August 17, 2026 · **HashPilot:** v4.0.8 · **Repo:** `bigknoxy/HashPilot` (MIT, created 2026-04-26)
+**Date:** August 17, 2026 · **Product status updated:** 2026-12-25 (v4.10.0) · **Repo:** `bigknoxy/HashPilot` (MIT, created 2026-04-26)
 **Author:** Competitive research across sessions; synthesized for strategy.
 
 **Reference status:** This is the canonical map of the "agent file-editing primitive"
-space as of the 2026-08 audit. It is referenced from `CLAUDE.md`, `README.md`, and the
-landing page. Re-run the research when a competitor releases a major version or when the
-roadmap's differentiation items (MCP, benchmarks) land.
+space as of the 2026-08 audit, with HashPilot product status refreshed for v4.10.0.
+Competitor stars/versions are as researched in August 2026; re-run that research on a
+major competitor release. Since the audit, the MCP server (#25) and the in-repo benchmark
+harness (#26 tracking) have shipped, along with `hashpilot skill install`.
 
 ---
 
@@ -22,14 +23,16 @@ HashPilot occupies the **only unclaimed position** in the market:
 | Telemetry + health reports | Aider (analytics, not audit) | ✅ |
 | Multi-agent concurrency safety (advisory file locks) | CLIO, **and HashPilot** | ✅ shipped (`locking.ts`) |
 | Verify pipeline (lint/typecheck/revert) | Aider, HashPilot | ✅ |
-| MCP-native distribution | Scalpel, fedit, CLIO | ❌ tracked — issue **#25** (Sprint 3) |
-| Published benchmarks | fedit | ❌ tracked — issue **#26** |
+| MCP-native distribution | Scalpel, fedit, CLIO | ✅ shipped — `hashpilot mcp --stdio` (#25) |
+| Published benchmarks | fedit | ✅ in-repo harness (`bench/`); external eval tracked — issue **#26** |
+| Agent skill install | — | ✅ `hashpilot skill install` (#255) |
 
-**Strategic takeaway:** Technically HashPilot already sits in the strongest corner of the
-feature space. The gaps are *distribution and proof*, not capability. The single highest-leverage
-move is **shipping the MCP server (#25)** so agents can discover and use HashPilot without a
-prose adapter, then **publishing a benchmark (#26)** that proves the hash-anchored advantage over
-the string-matching that every other tool uses.
+**Strategic takeaway:** Technically HashPilot sits in the strongest corner of the
+feature space. The MCP server (#25) is now shipped, the benchmark harness is in
+`bench/` (42 cases, 0 silent corruption at v4.10.0), and agents can install a concise
+skill with `hashpilot skill install`. Remaining leverage is external benchmark proof
+(#26), broader language coverage (#80), a Codex adapter (#79), and distribution polish
+(#81).
 
 > **Note on earlier drafts of this analysis:** A previous iteration listed "file locking" and
 > "multi-agent safety" as open gaps. Both are **already shipped** — see `src/core/locking.ts`
@@ -177,8 +180,9 @@ category that HashPilot can claim with the right distribution move.
 | Intent execution (plan+execute) | ✅ | ~ (architect) | ✅ | ❌ | ❌ | ✅ |
 | Auto-route (AST→Hash→Diff) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Undo / changeSets | ✅ | ✅ (git) | ✅ (rollback) | ❌ | ✅ (checkpoints) | ✅ |
-| MCP server mode | ❌ (#25) | ❌ | ✅ | ✅ | ✅ | ❌ |
-| Published benchmarks | ❌ (#26) | ❌ | ❌ | ✅ | ❌ | ❌ |
+| MCP server mode | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ |
+| Published benchmarks | ~ in-repo harness (#26 external eval) | ❌ | ❌ | ✅ | ❌ | ❌ |
+| Agent skill install (`skill install`) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Open source | ✅ MIT | ✅ Apache | ✅ MIT | ✅ MIT | ❌ GPL | ❌ |
 | Agent-agnostic | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Languages | 6 | 130+ | 12 | 17 mappers | Many | Many |
@@ -228,13 +232,15 @@ Legend: ✅ full · ~ partial/indirect · ❌ absent.
 | CI/CD integrators | `verify-changes` + `batch` + `undo` make HashPilot the safe edit layer for automated pipelines. |
 | Aider / CLIO users | Use HashPilot as the editing backend — SEARCH/REPLACE but it *verifies the pre-image hash first*. |
 
-### Distribution plan
-1. **MCP server mode (issue #25)** — makes HashPilot usable by every MCP client (Claude Desktop,
-   Cursor, Cline, Continue, OpenCode, pi) without a prose adapter. **Highest leverage.**
-2. **Integration guides** for top agents — Claude/Opencode/Pi adapters already shipped; add Codex.
-3. **Publish benchmark (issue #26)** — "hash-anchored edits: 10/10 stale-anchor scenarios;
-   string-matching: 4/10." Steal fedit's evidence format.
-4. **Structured CLI docs** — agents learn the CLI via `--help` + `docs/CLI-QUICKREF.md`.
+### Distribution plan (status at v4.10.0)
+1. **MCP server mode (#25)** — **shipped** as `hashpilot mcp --stdio`, generated from
+   the shared operation registry.
+2. **Integration guides** for top agents — Claude/OpenCode/Pi shipped, plus
+   `hashpilot skill install` for concise project/global `SKILL.md` installs; Codex
+   adapter remains open (#79).
+3. **Benchmark proof (#26)** — in-repo harness shipped (`bench/`, 42 cases, 0 silent
+   corruption); external Diff-XYZ / Aider-style evaluation remains open under #26.
+4. **Structured CLI docs** — `--help`, `docs/CLI-QUICKREF.md`, and the installed skill.
 
 ---
 
@@ -248,10 +254,11 @@ Avoid re-doing work. Cross-reference before starting:
 | ChangeSets + atomic undo | **Shipped** — `src/core/snapshot.ts`, `undo`/`changesets` commands. |
 | Provenance | **Shipped** — `src/core/provenance.ts` (M6). |
 | Telemetry + health | **Shipped** — `src/core/telemetry.ts`. |
-| MCP server | **Tracked** — issue **#25** (B21, Sprint 3, P2). |
-| Published benchmarks | **Tracked** — issue **#26** (B22, Sprint 3, P2). |
+| MCP server | **Shipped** — `hashpilot mcp --stdio`, generated from the operation registry (#25 closed). |
+| Published benchmarks | **Harness shipped** — `bench/` (`bun run bench`, results in `bench/results/latest.json`); external Diff-XYZ/Aider-style evaluation remains tracked in #26. |
+| Agent skill install | **Shipped** — `hashpilot skill install` (#255). |
 | Language coverage (6 vs 30+) | **Known** — audit notes vs Serena's 30+; expand tree-sitter grammars opportunistically. |
-| Output envelope drift | **Tracked** — issue **#18** (B15). |
+| Output envelope drift | **Shipped** — uniform apiVersion 1 envelope (#18, #56). |
 
 ---
 
@@ -264,17 +271,18 @@ strategy artifact).
 | # | Action | Issue / ref | Effort |
 |---|---|---|---|
 | 1 | Adopt positioning + competitive analysis as tracked artifact | **#78** (this) | done |
-| 2 | Ship MCP server generated from a shared operation registry | **#25** | 2–3 days |
-| 3 | Publish a hash-anchored-vs-text benchmark (steal fedit's format) | **#26** | 1–2 days |
+| 2 | Ship MCP server generated from a shared operation registry | **#25** | ✅ shipped |
+| 3 | Publish a hash-anchored-vs-text benchmark (steal fedit's format) | **#26** | harness shipped; external eval open |
 | 4 | Add 3–5 tree-sitter languages to AST route (Java/C/Ruby/Kotlin/Swift) | **#80** | 1–2 days/lang |
 | 5 | Add Codex-to-HashPilot integration guide (4th platform) | **#79** | 1 day |
 | 6 | Write a competitive-comparison page (this doc → web) | part of #78 / #82 | 0.5 day |
-| 7 | Publish `hashpilot-mcp` on npm after #25 | **#81** (blocked by #25) | 0.5 day |
+| 7 | Publish `hashpilot-mcp` on npm after #25 | **#81** (needs scope/AC rewrite — MCP ships as the `mcp` subcommand) | 0.5 day |
 | 8 | Competitive watch: Scalpel MCP + primitive landscape | **#82** | ongoing |
 
-**Bidirectional link:** keep §7 in sync with these issues. #81 is blocked by #25; #7 (the web
-comparison page) may fold into the #78 positioning work or the #82 watch cadence. The "what is
-not a gap" list (§6) is the dedup guard: do not re-file shipping work as new strategy items.
+**Bidirectional link:** keep §7 in sync with these issues. #25 has shipped as the `mcp`
+subcommand; #81 needs its acceptance criteria rewritten to match that reality. #7 (the web
+comparison page) may fold into the #78 positioning work or the #82 watch cadence. The
+"what is not a gap" list (§6) is the dedup guard: do not re-file shipping work as new strategy items.
 
 ---
 
@@ -282,9 +290,9 @@ not a gap" list (§6) is the dedup guard: do not re-file shipping work as new st
 
 | Risk | Likelihood | Mitigation |
 |---|---|---|
-| Aider absorbs hash verification | Low (committed to fuzzy+git; orthogonal to its model) | Ship #25/#26 fast to own the pattern |
+| Aider absorbs hash verification | Low (committed to fuzzy+git; orthogonal to its model) | MCP + skill install shipped; finish external benchmark #26 |
 | Scalpel gets adopted and keeps pace | Medium (0 stars but active) | Differentiate via verification + provenance + locks it explicitly lacks |
-| MCP becomes the interface and CLI-only tools marginalize | High | #25 is the top strategic priority |
+| MCP becomes the interface and CLI-only tools marginalize | High | MCP server shipped (#25); keep it in lockstep via the shared operation registry |
 | Primitive layer absorbed into closed agents (Codex/Claude internal) | Low (they don't expose it); open-source agents (Aider/CLIO/OpenCode/pi) are the beachhead | Open-source is the beachhead |
 | 6 languages look thin next to Aider/Scalpa | Medium | Opportunistic language expansion; benchmark shows quality > breadth at current stage |
 
@@ -303,5 +311,5 @@ not a gap" list (§6) is the dedup guard: do not re-file shipping work as new st
 - Pinishv / Anish Gandhi: "how AI coding tools edit code under the hood"
 - HashPilot internal: `AUDIT-2026-08.md`, `ROADMAP.md`, this doc.
 
-*Currency: verified against the state of the 2026-08 audit. Re-run on any major competitor release
-or when #25/#26 land.*
+*Currency: competitor research verified against the state of the 2026-08 audit; HashPilot
+status updated for v4.10.0 on 2026-12-25. Re-run competitor research on any major release.*

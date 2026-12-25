@@ -15,18 +15,18 @@ HashPilot is a Bun/TypeScript CLI. The entry point is `src/cli.ts` (the publishe
 - `bun run build` — bundle `src/cli.ts` to `dist/` for distribution.
 - `bun run install-cli` — symlink the CLI into `~/.agentic-tools/bin/` and add that directory to `PATH` via a marked block in your shell rc.
 - `bash scripts/doctor.sh` — check the local installation environment.
-- `bash tests/smoke.sh` — run end-to-end checks against the installed CLI (26 cases, envelope-aware, gated in CI).
+- `bash tests/smoke.sh` — run end-to-end checks against the installed CLI (envelope-aware, gated in CI `Packaging smoke test`).
 - `bun run lint:docs` — verify the CLI quickref matches `--help` and `ROADMAP.md` is consistent.
 - `bun run gen:cli-quickref` — regenerate the quickref command reference after a CLI change.
 
-`docs/CLI-QUICKREF.md` is the agent-facing invocation reference: every command, flag, output shape, and exit code, plus the gotchas that cause guess-and-retry loops. Read it before invoking the CLI. Its command-reference block is generated from the CLI's own `--help`, so any CLI change requires `bun run gen:cli-quickref`; otherwise `bun run lint:docs` fails in CI (`Docs Verify`) and in `tests/cli-contract.test.ts`. Backlog changes (new issue, closed issue, re-prioritized row) must keep the GitHub issue and the `ROADMAP.md` row in step — `bun run lint:roadmap` is the gate.
+`docs/CLI-QUICKREF.md` is the agent-facing invocation reference: every command, flag, output shape, and exit code, plus the gotchas that cause guess-and-retry loops. Read it before invoking the CLI. Its command-reference block is generated from the CLI's own `--help`, so any CLI change requires `bun run gen:cli-quickref`; otherwise `bun run lint:docs` (also exercised by `bun test` / `tests/cli-contract.test.ts`) catches drift. Backlog changes (new issue, closed issue, re-prioritized row) must keep the GitHub issue and the `ROADMAP.md` row in step — `bun run lint:roadmap` is the gate.
 
 Use Bun 1.2 or newer. There is no separate formatter or linter configured; keep changes consistent with nearby code and run tests before submitting.
 
 ## Gotchas
 
-- **tree-sitter is a native module.** Run `bun install` before anything else. Without `node_modules/`, the AST test files abort with `error: Cannot find package 'tree-sitter'` while the rest of the suite passes, so the failure looks unrelated to your change. The green baseline is 1158 pass / 0 fail.
-- **AST load failures are silent.** `getParser()` (`src/core/ast-edit.ts:31-60`) catches parser-init errors and returns `null`; the router then falls back to hash/diff with no warning. If AST edits mysteriously route to diff, check that the tree-sitter bindings actually built.
+- **tree-sitter is a native module.** Run `bun install` before anything else. Without `node_modules/`, the AST test files abort with `error: Cannot find package 'tree-sitter'` while the rest of the suite passes, so the failure looks unrelated to your change. The green baseline is 1158 pass / 0 fail (plus `bunx tsc --noEmit` and `bun run lint:docs`).
+- **AST load failures are lazy/null.** `getParser()` catches parser-init errors and returns `null`; routing then falls back to hash/diff and adds a `ROUTE_FALLBACK` warning to the envelope. `hashpilot doctor` probes every parser and reports the real error; if AST edits mysteriously route to diff, check `doctor` and that the tree-sitter bindings actually built.
 - **Route precedence** (`chooseRoute`, `src/core/router.ts:36`) is policy override → AST (language supported *and* AST operation) → hash operation → diff fallback. First match wins.
 
 ## Coding Style & Naming Conventions
@@ -35,7 +35,7 @@ Use strict TypeScript with ES modules and two-space indentation. Prefer descript
 
 ## Testing Guidelines
 
-Add or update Bun tests for behavior changes. Name files `<module>.test.ts` and keep them under `tests/`; use focused tests for routing, stale anchors, duplicate matches, and error paths. Run the relevant file first, then `bun test` and the smoke test when CLI behavior changes. The repository advertises approximately 96% coverage; maintain meaningful coverage even when no threshold is enforced in configuration.
+Add or update Bun tests for behavior changes. Name files `<module>.test.ts` and keep them under `tests/`; use focused tests for routing, stale anchors, duplicate matches, and error paths. Run the relevant file first, then `bun test`, `bunx tsc --noEmit`, and `bun run lint:docs`; run `bash tests/smoke.sh` when CLI behavior changes (it requires an installed `hashpilot`). No coverage threshold is enforced in configuration; add meaningful tests for behavior changes.
 
 ## Commit & Pull Request Guidelines
 

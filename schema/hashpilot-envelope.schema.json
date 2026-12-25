@@ -4,7 +4,14 @@
   "title": "HashPilot CLI envelope",
   "description": "The single JSON shape every hashpilot command writes to stdout.",
   "type": "object",
-  "required": ["apiVersion", "ok", "command", "data", "error", "warnings"],
+  "required": [
+    "apiVersion",
+    "ok",
+    "command",
+    "data",
+    "error",
+    "warnings"
+  ],
   "additionalProperties": false,
   "properties": {
     "apiVersion": {
@@ -26,10 +33,15 @@
     "error": {
       "description": "Null when ok is true; otherwise the failure, coded for branching.",
       "oneOf": [
-        { "type": "null" },
+        {
+          "type": "null"
+        },
         {
           "type": "object",
-          "required": ["code", "message"],
+          "required": [
+            "code",
+            "message"
+          ],
           "properties": {
             "code": {
               "type": "string",
@@ -49,35 +61,58 @@
                 "VERIFY_FAILED",
                 "VERIFY_TIMEOUT",
                 "VERIFY_NO_CHECKS",
+                "ROLLBACK_INCOMPLETE",
                 "AMBIGUOUS_ANCHOR",
+                "AMBIGUOUS_SYMBOL",
+                "SEARCH_TRUNCATED",
                 "READ_FAILED",
+                "LOCK_TIMEOUT",
+                "MODULE_SYSTEM_MISMATCH",
                 "SKILL_EXISTS",
                 "UNKNOWN",
                 "INTERNAL_ERROR"
               ]
             },
-            "message": { "type": "string" },
+            "message": {
+              "type": "string"
+            },
             "recovery": {
               "type": "string",
-              "description": "What to do next — a runnable command where one exists."
+              "description": "What to do next \u2014 a runnable command where one exists."
             },
-            "details": { "type": "object" }
+            "details": {
+              "type": "object"
+            }
           }
         }
       ]
     },
     "warnings": {
       "type": "array",
-      "description": "Non-fatal notices: route fallbacks, anchor relocation, corrupt telemetry lines.",
+      "description": "Non-fatal notices: route fallbacks, anchor relocation, truncated searches, corrupt telemetry/snapshot lines, verify no-checks, and config problems.",
       "items": {
         "type": "object",
-        "required": ["code", "message"],
+        "required": [
+          "code",
+          "message"
+        ],
         "properties": {
           "code": {
             "type": "string",
-            "enum": ["ROUTE_FALLBACK", "ANCHOR_RELOCATED", "TELEMETRY_LOG_CORRUPT", "VERIFY_NO_CHECKS"]
+            "enum": [
+              "ROUTE_FALLBACK",
+              "ANCHOR_RELOCATED",
+              "SEARCH_TRUNCATED",
+              "TELEMETRY_LOG_CORRUPT",
+              "SNAPSHOT_INDEX_CORRUPT",
+              "VERIFY_NO_CHECKS",
+              "CONFIG_NOT_FOUND",
+              "CONFIG_PARSE_ERROR"
+            ]
           },
-          "message": { "type": "string" }
+          "message": {
+            "type": "string"
+          }
         }
       }
     }

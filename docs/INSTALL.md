@@ -39,19 +39,14 @@ HashPilot Core supports AST-backed editing for these languages:
 - Python `add-import` supports `import X` (e.g., `json`), `from X import Y` (e.g., `from sys import argv`), and `from X import Y, Z` (multi-import). When adding to an existing `from X import ...` for the same module, it auto-merges the new names.
 - Go `add-import`: with no existing imports inserts after the `package` clause; with a grouped `import ( ... )` block inserts inside the group; with mixed simple + grouped, inserts into the grouped block.
 - Rust `remove-import`: simple `use X;` declarations use exact path-segment matching (no substring false positives). Grouped `use X::{Y, Z}` supports surgical per-item removal. Removing the last item from a group simplifies to `use X::Y`. Removing all items removes the entire declaration.
-- `rename-symbol` renames identifier-like references (`identifier`, `type_identifier`, `property_identifier`). It does not rename string literals or comments.
+- `rename-symbol` renames identifier references (`identifier`, `type_identifier`) within the file and refuses with `AMBIGUOUS_SYMBOL` when the name binds more than one symbol (shadowing/duplicate declaration/import). It does not rename property keys, string literals, or comments.
 - JavaScript `.jsx` files use the same grammar as `.js` (the `tree-sitter-javascript` grammar handles JSX syntax).
 
 ### Installed grammar packages
 
-```
-tree-sitter@^0.21.1          # Core parser library
-tree-sitter-typescript@^0.21.2  # TypeScript + TSX
-tree-sitter-javascript@^0.21.4  # JavaScript + JSX
-tree-sitter-python@^0.21.0      # Python
-tree-sitter-go@^0.21.2          # Go
-tree-sitter-rust@^0.24.0        # Rust
-```
+Versions are pinned/ranged in `package.json` (see `bun.lock` for the resolved set):
+`tree-sitter@^0.25.1`, `tree-sitter-typescript@^0.23.2`, `tree-sitter-javascript@0.25.0`,
+`tree-sitter-python@^0.25.0`, `tree-sitter-go@0.25.0`, `tree-sitter-rust@^0.24.0`.
 
 ## Requirements
 
@@ -75,7 +70,18 @@ tree-sitter-rust@^0.24.0        # Rust
 curl -fsSL https://raw.githubusercontent.com/bigknoxy/HashPilot/main/scripts/install.sh | sh
 ```
 
-This auto-detects your platform, clones HashPilot from GitHub, installs dependencies, and configures all adapters.
+This auto-detects your platform, downloads HashPilot (npm package by default, GitHub source fallback), installs dependencies, and configures the legacy adapters.
+
+### npm install (CLI + MCP only)
+
+```bash
+npm i -g @bigknoxy/hashpilot
+hashpilot --version
+hashpilot skill install --global --agent all   # optional concise skills
+```
+
+Bun ≥ 1.2 must already be on PATH; npm does not bundle Bun or the legacy
+CLAUDE.md/OpenCode-agent/Pi-extension integrations.
 
 ### Clone and install (for development)
 
@@ -87,7 +93,7 @@ bash scripts/install.sh
 
 The installer handles all of these automatically:
 - Copies HashPilot Core to `~/.agentic-tools/structured-editing`
-- Installs dependencies via `bun install`
+- Installs dependencies via `bun install --frozen-lockfile` (production dependencies for npm installs)
 - Creates the `hashpilot` CLI launcher
 - Adds `~/.agentic-tools/bin` to your PATH (via shell rc file)
 - Installs Claude Code integration (appends to `~/.claude/CLAUDE.md`)
@@ -95,6 +101,10 @@ The installer handles all of these automatically:
 - Installs Pi extension + skill
 - Bootstraps a default config file (if one doesn't exist)
 - Writes a manifest for clean upgrades and uninstall
+
+The npm package (`npm i -g @bigknoxy/hashpilot`) installs the CLI and MCP server
+only; use `hashpilot skill install` afterwards to add the concise skill to a
+project or globally.
 
 ### Verification
 
@@ -190,10 +200,10 @@ hashpilot grep-many "function\\s+\\w+" src/
 
 # Replace content using hash anchor
 # First read the hash, then replace
-HASH=$(hashpilot read-many myfile.ts | jq -r '.[0].hash')
+HASH=$(hashpilot read-many myfile.ts | jq -r '.data[0].hash')
 hashpilot replace-hash myfile.ts "$HASH" "// new content"
 
-# Replace a specific line range
+# Replace a specific line range (1-indexed, inclusive both ends)
 hashpilot replace-hash myfile.ts "$HASH" "new content" --range 5:10
 
 # Rename a symbol (TypeScript/TSX)
@@ -203,8 +213,8 @@ hashpilot ast rename-symbol myfile.ts oldName newName
 hashpilot ast replace-body myfile.ts myFunction "return 42;"
 
 # Add/remove imports
-hashpilot ast add-import myfile.ts "{ Foo } from './bar'"
-hashpilot ast remove-import myfile.ts './bar'
+hashpilot ast add-import myfile.ts '{ Foo } from "./bar"'
+hashpilot ast remove-import myfile.ts '{ Foo } from "./bar"'
 
 # Find symbols
 hashpilot ast find-symbols myfile.ts
@@ -237,7 +247,7 @@ hashpilot diff generate myfile.ts "$(cat old.ts)" "$(cat new.ts)"
 hashpilot diff apply myfile.ts --patch changes.patch
 
 # Batch edit across files
-hashpilot batch add-import src/*.ts --import-spec "{ z } from zod"
+hashpilot batch add-import src/*.ts --import-spec '{ z } from "zod"'
 
 # Route decisions and config
 hashpilot route myfile.ts add-import --policy '{"operationOverrides":{"add-import":"diff"}}'
@@ -247,8 +257,8 @@ hashpilot config
 hashpilot provenance query myfile.ts --human
 hashpilot provenance changeset <changeSetId> --human
 
-# Intent-based multi-step editing
-hashpilot intent '{"operation":"add-parameter","symbol":"myFunc","param":{"name":"x"}}' --dry-run
+# Intent-based multi-step editing (add-parameter needs a default for call-site args)
+hashpilot intent '{"operation":"add-parameter","symbol":"myFunc","param":{"name":"x","default":"1"}}' --dry-run
 ```
 
 ## Running Tests
@@ -307,6 +317,10 @@ This removes:
 - Telemetry logs
 - Config file
 - Manifest
+
+Skills installed later with `hashpilot skill install` are written directly to the
+selected agent skill paths and are not tracked by the installer manifest; remove
+them manually if you no longer want them.
 
 ### Options
 
@@ -372,10 +386,12 @@ bash scripts/uninstall.sh --force
   config.json               # Global config (bootstrapped by installer)
 
 ~/.claude/CLAUDE.md               # Claude Code integration (modified)
+~/.claude/skills/hashpilot/SKILL.md   # optional via `hashpilot skill install --global`
 ~/.config/opencode/skills/hashpilot/SKILL.md
 ~/.config/opencode/agent/hashpilot.md
 ~/.pi/agent/extensions/hashpilot.ts
 ~/.pi/agent/skills/hashpilot/SKILL.md
+<project>/.claude|.opencode|.pi/skills/hashpilot/SKILL.md  # optional project scope
 ```
 
 ## OpenCode Integration
@@ -423,9 +439,9 @@ HashPilot maintains a manifest at `~/.agentic-tools/manifest.json`. This JSON fi
 - **Installer fails**: Verify bun is installed (`bun --version`), check `~/.agentic-tools/` is writable
 - **Tree-sitter errors**:
   - Ensure all `tree-sitter-*` packages are installed via `bun install`
-  - If a grammar fails to load, check that the grammar version is compatible with `tree-sitter` v0.21.x
+  - Be aware the grammar versions are pinned in `package.json` / `bun.lock`; a hand-upgraded grammar can be incompatible with the core parser
   - On first load, prebuilds from `node_modules/*/prebuilds/` are used automatically
-  - If you see `"nodeTypeNamesById.length"` errors, a grammar is too new for the core parser — downgrade to the latest 0.21.x version of the grammar
+  - If you see `"nodeTypeNamesById.length"` errors, restore the locked dependency set with `bun install --frozen-lockfile`
 - **Unsupported language**: Files with unsupported extensions (.rb, .java, .c, etc.) will route to hash or diff, never silently fall through to AST
 - **Doctor reports failures after install**: Run `bash scripts/doctor.sh` for detailed diagnostics
 - **OpenCode not finding skill**: Verify `~/.config/opencode/skills/hashpilot/SKILL.md` exists

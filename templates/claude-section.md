@@ -1,12 +1,12 @@
 ## Install HashPilot
-`curl -fsSL https://raw.githubusercontent.com/bigknoxy/HashPilot/main/scripts/install.sh | bash` — installs `hashpilot` CLI on PATH; injects the section below into `~/.claude/CLAUDE.md`.
+`curl -fsSL https://raw.githubusercontent.com/bigknoxy/HashPilot/main/scripts/install.sh | bash` — installs `hashpilot` on PATH and injects the section below into `~/.claude/CLAUDE.md`. With npm (`npm i -g @bigknoxy/hashpilot`), install the concise skill separately: `hashpilot skill install --global --agent claude`.
 
 ## HashPilot Claude — Structured Editing Integration
 Active at user scope; `hashpilot` is on PATH.
 - **Preferred:** `claude mcp add hashpilot -- hashpilot mcp --stdio`. Tools mirror the CLI 1:1 (`rename_symbol`, `replace_hash`, `route_edit`, `verify_changes`, plus read/search tools); JSON avoids shell-quoting. Other hosts: `docs/INTEGRATION-MCP.md`. CLI below is the fallback when MCP is unavailable.
 - **Use when:** editing existing files, renaming symbols, replacing function bodies, managing imports, batch reading, verifying changes. **Skip when:** creating/deleting/moving files, one-off edits, other filesystem ops — use direct Edit/Write.
-- **Edit hierarchy** (top preferred): `hashpilot ast <subcommand>` (syntax-aware, best) → `hashpilot replace-hash` (hash-anchored, safe) → direct Edit/Write (fallback only).
-- **Batched ops:** `/hashpilot-read <paths>` (→ `read-many`), `/hashpilot-search <pattern>` (→ `grep-many`), `/hashpilot-verify [files]` (→ `verify-changes`).
-- **Introspection:** `hashpilot route <file> <op> [--policy <json>]`; `hashpilot config`.
-- **Output** (apiVersion 1): `{ apiVersion, ok, command, data, error, warnings }` — payload in `data`; failures carry `error.code` (+`error.recovery` when actionable); `ok` matches exit code; `warnings` covers route fallbacks/relocated anchors/corrupt telemetry. See `docs/ADAPTER-CONTRACT.md`.
-- **Status/control:** `/hashpilot-status`; `HASHPILOT_DISABLE=1` bypasses HashPilot entirely.
+- **Edit hierarchy** (top preferred): `hashpilot ast <subcommand>` (syntax-aware, best; TS/TSX/JS/Python/Go/Rust) → `hashpilot replace-hash` (hash-anchored, safe) → direct Edit/Write (fallback only). For batch work: `hashpilot batch <operation> <files...>`; auto-route: `hashpilot route-edit <file> <operation>`.
+- **Read/edit loop:** `hashpilot read-many <files...>` (payload `.data[]` has `content`, `hash`, `lines`) → `hashpilot replace-hash <file> <hash> <content> [--range N:M]` (`--range` is 1-indexed inclusive; omit for whole file; `--dry-run` previews) → `hashpilot verify-changes <files> --auto-detect` (or explicit `--formatter`/`--linter`/`--typecheck`/`--test-runner`; no checks reports `skipped`, exit 4).
+- **Introspection/undo:** `hashpilot route <file> <op> [--policy <json>]`; `hashpilot config`; `hashpilot changesets`; `hashpilot undo --last`.
+- **Output** (apiVersion 1): `{ apiVersion, ok, command, data, error, warnings }` — payload in `data` (or `data.result` for `route-edit`/`batch`); failures carry `error.code` (+`error.recovery` when actionable); `ok` matches exit code; `warnings` covers `ROUTE_FALLBACK`, `ANCHOR_RELOCATED`, `SEARCH_TRUNCATED`, corrupt telemetry/snapshot logs. Exit codes: 0 ok · 1 usage · 2 edit failed · 3 stale/lock (retryable) · 4 verify failed · 5 I/O · 70 internal. See `docs/ADAPTER-CONTRACT.md`.
+- **Stale anchors:** on `STALE_ANCHOR` (exit 3) re-read the file and retry with the fresh hash (`newHash` + `newRange` chain the next edit without re-reading). Pass `--no-recover` to disable relocation.

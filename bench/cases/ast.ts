@@ -237,7 +237,6 @@ export const astCases: BenchCase[] = [
         "",
       ].join("\n");
     })(),
-    knownIssue: 39,
     tags: ["rename", "typescript", "depth-cap"],
   },
   {

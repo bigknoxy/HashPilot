@@ -1,3 +1,10 @@
+> **Status (v4.10.0): historical review artifact.** The M6 provenance feature
+> shipped in `src/core/provenance.ts` and is part of the current CLI. Commands
+> now run under the `hashpilot` binary (`hashpilot provenance query` /
+> `changeset`), and changeSet-level undo lives in the separate `changesets` /
+> `undo` commands backed by `src/core/snapshot.ts`. Findings and deferred TODOs
+> below are preserved as written at review time.
+
 # M6 Provenance — /autoplan Review
 
 **Review mode:** Diff-as-plan (reviewing uncommitted M6 provenance implementation)
@@ -422,13 +429,13 @@ CLI tool for AI coding agents. Primary user is another AI (Claude Code, OpenCode
 
 ### TTHW Assessment
 
-**Current TTHW for provenance commands:** ~2 minutes — `structured-edit provenance query <file>`. The command is discoverable via `structured-edit --help`.
+**Current TTHW for provenance commands:** ~2 minutes — `hashpilot provenance query <file>`. The command is discoverable via `hashpilot --help`.
 
 ### Pass 1: Getting Started (Score: 7/10)
 
 - The `provenance query` and `provenance changeset` commands follow the existing CLI pattern.
 - Help text exists for both commands with argument descriptions.
-- **Gap:** No `provenance --help` summary — user must type `structured-edit provenance query --help`.
+- **Gap:** No `provenance --help` summary — user must type `hashpilot provenance query --help`.
 - **Gap:** Output is JSON by default. The `--human` flag exists on `changeset` but needs discovery.
 
 ### Pass 2: CLI Design (Score: 8/10)
@@ -446,7 +453,7 @@ CLI tool for AI coding agents. Primary user is another AI (Claude Code, OpenCode
 
 ### Pass 4: Documentation & Help (Score: 5/10)
 
-- **Gap:** No `--help` output for `structured-edit provenance` parent command.
+- **Gap:** No `--help` output for `hashpilot provenance` parent command.
 - **Gap:** The `--human` flag capabilities aren't documented in help text.
 - **Gap:** No CHANGELOG or README update for the new provenance commands.
 
@@ -520,7 +527,7 @@ The subagent notes Cursor/GitHub Copilot have more polished trust UX. I recommen
 
 ### Cross-Phase Themes
 
-**Theme: Actionability gap** — flagged in CEO (Finding #1: framed as query, not undo) and DX (Pass 3: silent empty results). The common thread: provenance records data but doesn't guide the user toward what to DO with it. Recommendation: add brief action hints to query output ("Run \`structured-edit provenance changeset <id>\` to see grouped edits for this change").
+**Theme: Actionability gap** — flagged in CEO (Finding #1: framed as query, not undo) and DX (Pass 3: silent empty results). The common thread: provenance records data but doesn't guide the user toward what to DO with it. Recommendation: add brief action hints to query output ("Run \`hashpilot provenance changeset <id>\` to see grouped edits for this change").
 
 ### Deferred to TODOS.md
 

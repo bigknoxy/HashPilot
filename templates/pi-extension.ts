@@ -21,7 +21,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "hashpilot_read",
     label: "HashPilot Read",
-    description: "Read one or more files with content hashes for subsequent hash-anchored edits. Returns JSON array with path, content, hash, and line count.",
+    description: "Read one or more files with content hashes for subsequent hash-anchored edits. Returns the apiVersion 1 JSON envelope whose data array has path, content, hash, and line count.",
     promptSnippet: "Use hashpilot_read to batch-read files with hashes, then use hashpilot_replace_hash for edits.",
     promptGuidelines: [
       "Prefer hashpilot_read over raw file reads when you plan to edit the files afterward.",
@@ -46,11 +46,11 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "hashpilot_search",
     label: "HashPilot Search",
-    description: "Search a regex pattern across multiple paths. Returns JSON with file, line, column, and content for each match.",
+    description: "Search a regex pattern across multiple paths. Returns the apiVersion 1 JSON envelope with file, line, column, and content for each match.",
     promptSnippet: "Use hashpilot_search to find symbol definitions, references, or patterns across the codebase.",
     promptGuidelines: [
       "Use hashpilot_search for code search instead of manual grep.",
-      "Combine with hashpilot_ast when you need symbol-level operations on TypeScript files.",
+      "Combine with hashpilot_ast when you need symbol-level operations on supported AST languages.",
     ],
     parameters: Type.Object({
       pattern: Type.String({ description: "Regex pattern to search for" }),
@@ -110,13 +110,13 @@ export default function (pi: ExtensionAPI) {
       "ALWAYS read the file first (hashpilot_read or hashpilot_read_hash) to get a current hash before editing.",
       "Stale hashes are intentionally rejected to prevent overwriting changes — re-read and retry on stale-anchor errors.",
       "Use --range for partial replacements instead of replacing entire files.",
-      "Prefer hashpilot_ast for TypeScript symbol-level operations (rename, replace-body, add-import, etc.).",
+      "Prefer hashpilot_ast for symbol-level operations in supported languages (TS/TSX/JS/Python/Go/Rust).",
     ],
     parameters: Type.Object({
       file: Type.String({ description: "Absolute file path" }),
       oldHash: Type.String({ description: "Hash of the content to replace (from hashpilot_read or hashpilot_read_hash)" }),
       newContent: Type.String({ description: "New content to write (or @filepath to read from a file)" }),
-      range: Type.Optional(Type.String({ description: "Line range as start:end (1-indexed, inclusive start, exclusive end)" })),
+      range: Type.Optional(Type.String({ description: "Line range as N:M (1-indexed, inclusive on both ends); omit for a whole-file anchor" })),
       dryRun: Type.Optional(Type.Boolean({ description: "Preview without writing" })),
     }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
@@ -140,10 +140,10 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "hashpilot_ast",
     label: "HashPilot AST",
-    description: "Syntax-aware editing for TypeScript/TSX files via tree-sitter. Supports find-symbols, rename-symbol, replace-body, add-import, remove-import, insert-before, insert-after. Prefer this over hash-based editing for TypeScript files.",
-    promptSnippet: "Use hashpilot_ast for TypeScript/TSX symbol-level operations. Prefer over hash edits for these file types.",
+    description: "Syntax-aware editing for TypeScript, TSX, JavaScript, Python, Go, and Rust via tree-sitter. Supports find-symbols, rename-symbol, replace-body, add-import, remove-import, insert-before, insert-after. Prefer this over hash-based editing for supported languages.",
+    promptSnippet: "Use hashpilot_ast for symbol-level operations in supported AST languages. Prefer over hash edits for these file types.",
     promptGuidelines: [
-      "Use hashpilot_ast for all TypeScript/TSX edits involving symbol renaming, function body replacement, or import management.",
+      "Use hashpilot_ast for edits involving symbol renaming, function body replacement, or import management in supported AST languages.",
       "For find-symbols, use operation='find-symbols' to list symbols in a file.",
       "Always verify changes with hashpilot_verify after AST edits.",
     ],
@@ -157,11 +157,11 @@ export default function (pi: ExtensionAPI) {
         Type.Literal("insert-before"),
         Type.Literal("insert-after"),
       ], { description: "AST operation to perform" }),
-      file: Type.String({ description: "Absolute file path (must be .ts or .tsx)" }),
+      file: Type.String({ description: "Absolute file path in a supported AST language" }),
       name: Type.Optional(Type.String({ description: "Symbol name (for rename-symbol, replace-body, insert-before, insert-after)" })),
       newName: Type.Optional(Type.String({ description: "New name (for rename-symbol)" })),
       body: Type.Optional(Type.String({ description: "New body content (for replace-body, insert-before, insert-after)" })),
-      importSpec: Type.Optional(Type.String({ description: "Import spec (for add-import, remove-import), e.g. '{ Foo } from ./bar'" })),
+      importSpec: Type.Optional(Type.String({ description: "Import spec (for add-import, remove-import), e.g. '{ Foo } from \"./bar\"'" })),
       dryRun: Type.Optional(Type.Boolean({ description: "Preview without writing" })),
     }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {

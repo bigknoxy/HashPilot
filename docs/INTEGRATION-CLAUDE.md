@@ -29,12 +29,12 @@ Use `hashpilot` for file operations instead of raw text editing when available.
 ### Key Commands
 - `hashpilot read-many <files>` — batch read with hashes
 - `hashpilot read-hash <file> <line>` — read line with context hash
-- `hashpilot replace-hash <file> <hash> <content> [--range start:end] [--actor] [--task-id] [--reason]` — hash-anchored edit
+- `hashpilot replace-hash <file> <hash> <content> [--range N:M] [--dry-run] [--actor] [--task-id] [--reason]` — hash-anchored edit; `--range` is 1-indexed inclusive on both ends (omit for whole file); `--no-recover` disables relocation
 - `hashpilot ast capabilities` — show supported languages and limitations
 - `hashpilot ast find-symbols <file>` — list symbols
 - `hashpilot ast rename-symbol <file> <old> <new> [--actor] [--task-id] [--reason]` — rename
 - `hashpilot ast replace-body <file> <symbol> <body> [--actor] [--task-id] [--reason]` — replace function body
-- `hashpilot ast add-import <file> <spec> [--actor] [--task-id] [--reason]` — add import
+- `hashpilot ast add-import <file> <spec> [--actor] [--task-id] [--reason]` — add import (quote module paths, e.g. `'{ Foo } from "./bar"'`; bare module names become side-effect imports)
 - `hashpilot ast remove-import <file> <spec> [--actor] [--task-id] [--reason]` — remove import
 - `hashpilot ast insert-before/insert-after <file> <symbol> <content> [--actor]` — insert around a symbol
 - `hashpilot diff generate <file> <old> <new>` — generate unified diff
@@ -44,7 +44,7 @@ Use `hashpilot` for file operations instead of raw text editing when available.
 - `hashpilot batch <op> <files...>` — apply same edit to multiple files
 - `hashpilot intent '<json>'` — intent-based multi-step editing (auto-discovers references)
 - `hashpilot config` — show current merged configuration
-- `hashpilot verify-changes <files> [--auto-detect] [--revert-on-failure]` — run formatter + linter + typecheck + tests
+- `hashpilot verify-changes <files> [--auto-detect] [--revert-on-failure]` — run formatter + linter + typecheck + tests (no checks requested reports `overall: "skipped"`, exit 4)
 - `hashpilot provenance query <file> [--human]` — edit history (like `git blame` for agent edits)
 - `hashpilot provenance changeset <id> [--human]` — show all edits in a changeSet
 - `hashpilot telemetry summary` — check usage stats
@@ -86,7 +86,7 @@ hashpilot verify-changes src/utils.ts --auto-detect
 ### Hash-anchored edit for a non-TS file
 ```bash
 # 1. Read file with hash
-HASH=$(hashpilot read-many config.yaml | jq -r '.[0].hash')
+HASH=$(hashpilot read-many config.yaml | jq -r '.data[0].hash')
 
 # 2. Replace entire file via hash
 hashpilot replace-hash config.yaml "$HASH" "new: content\nhere: true"
@@ -127,7 +127,11 @@ hashpilot replace-hash config.yaml "$HASH" "  port: 8080" --range 5:6
 
 ## Error Recovery
 
-When `replace-hash` returns `"stale": true`:
+When an edit fails, branch on `error.code` from the apiVersion 1 envelope
+(payload under `data`). On `STALE_ANCHOR` (exit 3):
 1. Re-read the file: `hashpilot read-many <file>`
-2. Get the new hash from the response
-3. Retry `replace-hash` with the new hash
+2. Get the new hash from `.data[0].hash`
+3. Retry `replace-hash` with the new hash — or pass `--no-recover` to rule out relocation
+
+A successful `replace-hash` returns `newHash` + `newRange` so you can chain the
+next edit to the same region without re-reading.

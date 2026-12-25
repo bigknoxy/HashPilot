@@ -58,7 +58,7 @@ When OpenCode detects file editing tasks, it will reference the hashpilot skill 
 
 ```bash
 # OpenCode agent using hash-anchored edit
-HASH=$(hashpilot read-many src/config.ts | jq -r '.[0].hash')
+HASH=$(hashpilot read-many src/config.ts | jq -r '.data[0].hash')
 hashpilot replace-hash src/config.ts "$HASH" "new content"
 
 # OpenCode agent using AST edit for TypeScript
@@ -118,7 +118,7 @@ hashpilot read-many <files...>
 hashpilot read-hash <file> <line> [-c <context>]
 hashpilot grep-many <pattern> <paths...>
 hashpilot symbol-lookup-many <paths...> --names n1,n2
-hashpilot replace-hash <file> <hash> <content> [--range s:e] [--dry-run] [--actor] [--task-id] [--reason]
+hashpilot replace-hash <file> <hash> <content> [--range N:M] [--no-recover] [--dry-run] [--actor] [--task-id] [--reason]
 hashpilot ast find-symbols <file>
 hashpilot ast capabilities
 hashpilot ast rename-symbol <file> <old> <new> [--actor] [--task-id] [--reason]
@@ -140,4 +140,13 @@ hashpilot provenance query <file> [<line>] [--human]
 hashpilot provenance changeset <changeSetId> [--human]
 hashpilot telemetry [show|summary|health|clear|sessions|export|prune]
 hashpilot telemetry health [-w <days>] [--trend]
+hashpilot mcp --stdio
+hashpilot search <query> [paths...] [--engine auto|zg|grep|off]
+hashpilot changesets [--limit N]
+hashpilot undo [changeSetId] [--last] [--force] [--dry-run]
+hashpilot skill install [--global|-g] [--agent <agent...>] [--force] [--dry-run]
 ```
+
+`--range` is 1-indexed and inclusive on both ends (`5:10` = lines 5–10). Every
+command returns the apiVersion 1 JSON envelope; read payloads from `.data`.
+Checks in `verify-changes` are opt-in — pass `--auto-detect` or explicit flags.

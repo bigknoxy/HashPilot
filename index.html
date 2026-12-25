@@ -558,13 +558,13 @@ body { overflow-x: hidden; }
       <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License">
       <img src="https://img.shields.io/badge/runtime-Bun_1.2%2B-black" alt="Bun">
       <img src="https://img.shields.io/badge/ast-tree--sitter-green" alt="Tree-sitter">
-      <img src="https://img.shields.io/badge/tests-96%25_coverage-brightgreen" alt="Tests">
+      <img src="https://img.shields.io/badge/tests-passing-brightgreen" alt="Tests">
     </div>
     <h1>HashPilot</h1>
-    <div class="tagline" id="cli-version">hashpilot CLI · v4.0.0</div>
+    <div class="tagline" id="cli-version">hashpilot CLI · v4.10.0</div>
     <p class="sub">
       <strong>AI agents edit code blind.</strong> HashPilot gives them cryptographic certainty.
-      Every edit anchored by SHA-256 hash — not a line number or fuzzy text match.
+      Every edit is verified — hash edits anchored by SHA-256, AST edits parse-gated — not line numbers or fuzzy text matches.
     </p>
     <div class="cta-buttons">
       <a href="#install" class="btn btn-primary">curl | sh Install</a>
@@ -584,10 +584,10 @@ body { overflow-x: hidden; }
            <p>
            HashPilot is the <strong>safe, verifiable, observable</strong> file-editing primitive
            for coding agents. While other tools match text or rewrite whole files, HashPilot
-           anchors every edit to a cryptographic digest — <strong>if the hash doesn't match,
-           nothing changes.</strong> With AST-native editing, provenance trails, and a verify
-           pipeline, it gives agents <strong>deterministic control</strong> over how code changes
-           land on disk.
+           verifies every edit — SHA-256 cryptographic anchors for text edits, parse-validity
+           gates for AST edits — so <strong>if the hash doesn't match, nothing changes.</strong>
+           With AST-native editing, multi-agent locks, provenance trails, and a verify pipeline,
+           it gives agents <strong>deterministic control</strong> over how code changes land on disk.
            </p>
            <div class="cite">The only position no competitor occupies: hash-anchored + AST-aware + provenance-tracked. <a href="https://github.com/bigknoxy/HashPilot/blob/main/docs/COMPETITIVE-ANALYSIS.md" style="color: var(--accent); text-decoration: none;">See COMPETITIVE-ANALYSIS.md →</a></div>
        </blockquote>
@@ -641,13 +641,13 @@ body { overflow-x: hidden; }
     <div class="feature-card">
       <div class="icon">🔄</div>
       <h3>Stale Recovery</h3>
-      <p>Detects out-of-date edits (file changed since read) and re-applies transparently. No silent corruption.</p>
+      <p>Detects stale anchors (file changed since read), relocates only when unambiguous, and refuses instead of silently overwriting.</p>
       <div class="for">For agents — survive race conditions</div>
     </div>
     <div class="feature-card">
       <div class="icon">🎯</div>
       <h3>Intents (M5)</h3>
-      <p>"Add a parameter to processData" → discovers all call sites, plans the edit, executes every step.</p>
+      <p>Structured JSON intents discover definitions/call sites, plan ordered edits, verify, and roll back on failure.</p>
       <div class="for">For agents — multi-file refactors in one shot</div>
     </div>
     <div class="feature-card">
@@ -658,9 +658,15 @@ body { overflow-x: hidden; }
     </div>
     <div class="feature-card">
       <div class="icon">📋</div>
-      <h3>Provenance</h3>
-      <p><code>provenance query src/utils.ts</code> shows edit history per line. Like <code>git blame</code> for agent edits.</p>
-      <div class="for">For teams — audit trail for AI changes</div>
+      <h3>Provenance &amp; Undo</h3>
+      <p><code>provenance query src/utils.ts</code> shows edit history per line; every write is snapshotted so <code>undo --last</code> restores it.</p>
+      <div class="for">For teams — audit trail with rollback</div>
+    </div>
+    <div class="feature-card">
+      <div class="icon">🔌</div>
+      <h3>MCP + Skill Install</h3>
+      <p>Same tools over MCP (<code>hashpilot mcp --stdio</code>) or install a concise agent skill with <code>hashpilot skill install</code> — project or global.</p>
+      <div class="for">For any agent host — no prose adapter required</div>
     </div>
   </div>
 </div>
@@ -754,6 +760,12 @@ body { overflow-x: hidden; }
     </article>
   </div>
 
+  <h3 style="font-size: 1.1rem; font-weight: 600; margin: 28px 0 12px;">Or install a concise skill directly</h3>
+  <pre><code><span style="color: var(--accent);">hashpilot skill install --agent claude</span>          # project scope
+<span style="color: var(--accent);">hashpilot skill install --global --agent all</span>    # ~/.claude, OpenCode, Pi
+<span style="color: var(--accent);">hashpilot skill install --dry-run</span>               # preview targets</code></pre>
+  <p style="color: var(--text-dim); font-size: 0.85rem; margin-top: 8px;">Also available as an MCP server: <code>hashpilot mcp --stdio</code>. See <a href="docs/INTEGRATION-MCP.md" style="color: var(--accent);">INTEGRATION-MCP.md</a>.</p>
+
   <h3 style="font-size: 1.2rem; font-weight: 600; margin-bottom: 16px; margin-top: 32px;">Your First Edit</h3>
 <pre><code># 1. Read a file — get its content hash
 <span style="color: var(--accent);">hashpilot read-many src/main.ts</span>
@@ -813,12 +825,13 @@ HASH="abc123..."  <span style="color: var(--text-dim);"># from read-many output<
     <tr><td>read-hash &lt;file&gt; &lt;line&gt;</td><td>Read a specific line with context hash</td></tr>
     <tr><td>grep-many &lt;pattern&gt; &lt;paths&gt;</td><td>Regex search across files</td></tr>
     <tr><td>symbol-lookup-many &lt;paths&gt;</td><td>Find symbol definitions by name</td></tr>
+    <tr><td>search &lt;query&gt;</td><td>Optional zg semantic search with grep fallback</td></tr>
   </table>
 
   <h3 style="font-size: 1rem; color: var(--hash); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 12px; margin-top: 32px;">Edit — Hash Route</h3>
   <table class="cmd-table">
     <tr><th>Command</th><th>What It Does</th></tr>
-    <tr><td>replace-hash &lt;file&gt; &lt;hash&gt; &lt;content&gt;</td><td>SHA-256 anchored replacement with stale recovery</td></tr>
+    <tr><td>replace-hash &lt;file&gt; &lt;hash&gt; &lt;content&gt;</td><td>SHA-256 anchored replacement; unambiguous stale range relocates, otherwise refuses</td></tr>
   </table>
 
   <h3 style="font-size: 1rem; color: var(--ast); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 12px; margin-top: 32px;">Edit — AST Route</h3>
@@ -827,8 +840,8 @@ HASH="abc123..."  <span style="color: var(--text-dim);"># from read-many output<
     <tr><td>ast find-symbols &lt;file&gt;</td><td>List all symbols in a file</td></tr>
     <tr><td>ast rename-symbol &lt;file&gt; &lt;old&gt; &lt;new&gt;</td><td>Rename symbol + all references</td></tr>
     <tr><td>ast replace-body &lt;file&gt; &lt;symbol&gt; &lt;body&gt;</td><td>Replace a function/method body</td></tr>
-    <tr><td>ast add-import &lt;file&gt; &lt;spec&gt;</td><td>Add an import with grouped merging</td></tr>
-    <tr><td>ast remove-import &lt;file&gt; &lt;spec&gt;</td><td>Remove an import statement</td></tr>
+    <tr><td>ast add-import &lt;file&gt; &lt;spec&gt;</td><td>Add an import with grouped merging (CommonJS-aware)</td></tr>
+    <tr><td>ast remove-import &lt;file&gt; &lt;spec&gt;</td><td>Remove one binding or an import statement</td></tr>
     <tr><td>ast insert-before/after</td><td>Insert content around a symbol</td></tr>
   </table>
 
@@ -839,12 +852,14 @@ HASH="abc123..."  <span style="color: var(--text-dim);"># from read-many output<
     <tr><td>batch &lt;op&gt; &lt;files&gt;</td><td>Same edit on many files, parallel or serial</td></tr>
     <tr><td>intent &lt;json&gt;</td><td>Declarative multi-file plan + execute</td></tr>
     <tr><td>verify-changes &lt;files&gt;</td><td>Formatter + linter + typechecker + tests</td></tr>
+    <tr><td>undo --last</td><td>Restore files from the most recent changeSet</td></tr>
     <tr><td>provenance query &lt;file&gt;</td><td>Edit history (git blame for agents)</td></tr>
     <tr><td>telemetry health</td><td>Health report with threshold warnings</td></tr>
+    <tr><td>skill install</td><td>Install a concise SKILL.md (project or --global)</td></tr>
   </table>
 
   <p style="color: var(--text-dim); font-size: 0.85rem; margin-top: 16px;">
-    All commands accept <code>--actor</code>, <code>--task-id</code>, <code>--reason</code> for provenance. Every command outputs structured JSON.
+    Edit commands accept <code>--actor</code>, <code>--task-id</code>, <code>--reason</code> for provenance. Every command outputs the apiVersion 1 JSON envelope (raw text modes aside).
   </p>
 </div>
 </section>
@@ -868,6 +883,10 @@ HASH="abc123..."  <span style="color: var(--text-dim);"># from read-many output<
       <h3>Pi</h3>
       <p>Native extension with 7 custom tools + <code style="font-size: 0.8rem;">/hp</code> slash command.</p>
     </div>
+    <div class="feature-card">
+      <h3>Any MCP Host</h3>
+      <p>Typed tools over stdio with <code style="font-size: 0.8rem;">hashpilot mcp --stdio</code> — Claude Desktop, Cursor, Zed, and more.</p>
+    </div>
   </div>
   <p style="color: var(--text-dim); font-size: 0.9rem; text-align: center; margin-top: 24px;">
     All adapters follow the <a href="docs/ADAPTER-CONTRACT.md" style="color: var(--accent);">Adapter Contract</a> — a machine-readable JSON protocol any agent can consume.
@@ -884,7 +903,8 @@ HASH="abc123..."  <span style="color: var(--text-dim);"># from read-many output<
   <pre><code>git clone https://github.com/bigknoxy/HashPilot.git
 cd HashPilot
 bun install
-bun test              <span style="color: var(--text-dim);"># 344 tests, 96.68% line coverage</span>
+bun test              <span style="color: var(--text-dim);"># full suite: 1158 tests</span>
+bunx tsc --noEmit     <span style="color: var(--text-dim);"># type-check src/</span>
 bun run build         <span style="color: var(--text-dim);"># Build CLI to dist/</span>
 bun test tests/hash-edit.test.ts   <span style="color: var(--text-dim);"># Single file</span>
 bun test -t "test name"            <span style="color: var(--text-dim);"># Filter by name</span></code></pre>
@@ -900,7 +920,7 @@ bun test -t "test name"            <span style="color: var(--text-dim);"># Filte
 <footer>
   <div class="container">
     <p>MIT License · <a href="https://github.com/bigknoxy/HashPilot">GitHub</a> ·
-    <a href="https://github.com/bigknoxy/HashPilot/releases" id="footer-version">v4.0.0</a> ·
+    <a href="https://github.com/bigknoxy/HashPilot/releases" id="footer-version">v4.10.0</a> ·
     <a href="https://github.com/bigknoxy/HashPilot/issues">Issues</a></p>
     <p style="margin-top: 12px; font-size: 0.8rem;">Designed for AI agents and the developers who love them.</p>
     <p style="margin-top: 8px; font-size: 0.75rem; color: var(--text-dim);">Docs policy: README (landing) + ARCHITECTURE.md (design) are living docs. Every source PR must update one or both. Every deploy is browser-verified.</p>
@@ -964,7 +984,7 @@ bun test -t "test name"            <span style="color: var(--text-dim);"># Filte
   fetch('https://api.github.com/repos/bigknoxy/HashPilot/releases/latest')
     .then(function(r) { return r.json(); })
     .then(function(release) {
-      var v = release.tag_name || 'v4.0.0';
+      var v = release.tag_name || 'v4.10.0';
       var el1 = document.getElementById('cli-version');
       var el2 = document.getElementById('footer-version');
       if (el1) el1.textContent = 'hashpilot CLI · ' + v;
@@ -973,8 +993,8 @@ bun test -t "test name"            <span style="color: var(--text-dim);"># Filte
     .catch(function() {
       var el1 = document.getElementById('cli-version');
       var el2 = document.getElementById('footer-version');
-      if (el1) el1.textContent = 'hashpilot CLI · v4.0.0';
-      if (el2) el2.textContent = 'v4.0.0';
+      if (el1) el1.textContent = 'hashpilot CLI · v4.10.0';
+      if (el2) el2.textContent = 'v4.10.0';
     });
 })();
 </script>

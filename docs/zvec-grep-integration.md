@@ -1,7 +1,9 @@
 # zg (zvec-grep) × HashPilot Integration
 
-Status: **proven prototype** (Option 3: docs-only integration). HashPilot does not
-depend on zg. zg is an optional, separately-installed search layer; HashPilot edits.
+Status: **implemented optionally** — `hashpilot search` is the Option 2 adapter
+(shipped in v4.8.0): it uses `zg` when available/configured and degrades to
+`grep-many`. HashPilot still does not depend on zg, and the docs-only search→edit
+pipeline below remains valid. See `docs/PLAN-search-adapter.md` for the build record.
 
 ## What zg is / is not
 
@@ -30,7 +32,8 @@ anchor an edit. Feed zg's span, pick the anchor line, let HashPilot guarantee th
 
 `replace-hash <file> <oldHash> <newContent> --range N:M` verifies against **the hash of
 exactly lines N..M joined by "\n"** (`content.split("\n").slice(N-1,M).join("\n")`,
-`src/core/hash-edit.ts`). Getting the anchor wrong ⇒ every edit is `HASH_MISMATCH`.
+`src/core/hash-edit.ts`). Ranges are 1-indexed and inclusive on both ends. Getting the
+anchor wrong ⇒ `STALE_ANCHOR` (or relocation when the range content moved uniquely).
 
 - `read-hash <file> <line>` returns two anchors, keyed `lineHash` and `contextHash`:
   - `lineHash` = hash of that one line → pair with `--range N:N`
@@ -80,8 +83,8 @@ guarantees the edit lands where pointed, or not at all.
 Three coupling tiers were considered and documented:
 1. **Hard npm dependency** (`@zvec/zvec-grep` in package.json) — **rejected.** Drags the
    embedding stack + Node 22+ into a stateless editing primitive; couples release cycles.
-2. **Optional adapter** (`hashpilot search <q>` shells to zg, greps fallback) — scoped but
-   **not built**. See `docs/PLAN-search-adapter.md` for the falsifier + TDD breakdown.
+2. **Optional adapter** (`hashpilot search <q>` shells to zg, greps fallback) — **built**
+   in v4.8.0. See `docs/PLAN-search-adapter.md` for the falsifier + TDD breakdown.
 3. **Docs-only (this file)** — adopted. The search→edit orchestration is *agent* behavior,
    not editing-primitive behavior; it belongs outside the binary.
 

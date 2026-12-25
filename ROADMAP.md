@@ -2,13 +2,13 @@
 
 Single source of truth for what is being worked on and in what order.
 
-- **Source of the backlog:** [`AUDIT-2026-08.md`](AUDIT-2026-08.md) — full repo audit (Aug 2026), 49 scored items. Items B50+ were found later, during review of the sprint work itself.
+- **Source of the backlog:** [`AUDIT-2026-08.md`](AUDIT-2026-08.md) — full repo audit (Aug 2026), 49 scored items. Post-audit findings B50–B100 were added during review and follow-up passes.
 - **Tracking:** every item is a GitHub issue labeled `audit-2026-08`, with a `P0`–`P3` label and a sprint milestone.
 - **Scoring:** `Score = (Impact × 5) + (Evidence × 2) − (Effort × 2)`. The score ranks items *within* a sprint; it is not a tier threshold.
 - **Priority tier** reflects sprint assignment, not a score band: **P0**/**P1** = Sprints 1–2 (safety, then engine correctness) · **P2** = Sprints 3–4 · **P3** = Backlog. A high score does not by itself make an item P0 — sequencing risk does. B7 scores only 48 but ships in Sprint 1 as a one-line companion to B2; B33 scores 48 and waits for Sprint 3 because nothing depends on it.
 - **Evidence:** `verified` = reproduced live against the CLI. `reported-unverified` = read at `file:line` by a reviewer, not executed.
 
-Milestones: [Sprint 1 — Stop the Bleeding](../../milestone/1) · [Sprint 2 — Foundations](../../milestone/2) · [Sprint 3 — Parity](../../milestone/3) · [Sprint 4 — Differentiation](../../milestone/4) · [Backlog](../../milestone/5)
+Milestones: https://github.com/bigknoxy/HashPilot/milestone/1 · https://github.com/bigknoxy/HashPilot/milestone/2 · https://github.com/bigknoxy/HashPilot/milestone/3 · https://github.com/bigknoxy/HashPilot/milestone/4 · https://github.com/bigknoxy/HashPilot/milestone/5
 
 ---
 
